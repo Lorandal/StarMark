@@ -74,15 +74,14 @@ private fun rememberChromePhotoFrame(
     return frame
 }
 
-/** The scrolling template preview is a sibling Flutter texture. Only its pixels are cached;
- * the header recorder positions and clips them at the actual slot on every scroll frame. */
+/** Supplies the template header's feather with pixels from the sibling Flutter preview. */
 @Composable
 internal fun rememberTemplateHeaderBackdrop(record: Boolean, bounds: State<Rect?>, background: Color): LayerBackdrop {
     val view = LocalView.current
     val slotSize by remember(bounds, view) { derivedStateOf {
         bounds.value?.takeIf { it.bottom > 0f && it.top < view.height && !it.isEmpty }?.size
     } }
-    // A scroll changes the host's geometryRevision but not the watermarked photo pixels.
+    // The recorder positions the sampled pixels from the current slot bounds.
     val revision = LocalChromePhotoRevision.current.copy(geometryRevision = 0)
     val frame by rememberChromePhotoFrame(record && slotSize != null, revision, slotSize)
     val path = remember { Path() }

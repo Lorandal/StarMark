@@ -64,15 +64,19 @@ internal object MotionFrameRenderer {
                 bitrate = (sourceBitrate * 1.25 * placement.width * placement.height / (w.toDouble() * h)).toLong().coerceIn(4_000_000L, 80_000_000L).toInt()
             } finally { retriever.release() }
             val frame = if (removeFrame) null else {
+              val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+              BitmapFactory.decodeFile(cover.path, bounds)
+              require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Live 边框读取失败" }
               val options = BitmapFactory.Options().apply {
                 inPreferredConfig = Bitmap.Config.ARGB_8888
                 inSampleSize = 1
-                while (geometry.canvasWidth / (inSampleSize * 2) >= placement.width && geometry.canvasHeight / (inSampleSize * 2) >= placement.height) inSampleSize *= 2
+                while (bounds.outWidth / (inSampleSize * 2) >= placement.width && bounds.outHeight / (inSampleSize * 2) >= placement.height) inSampleSize *= 2
             }
               val decoded = BitmapFactory.decodeFile(cover.path, options) ?: error("Live 边框读取失败")
               val frame = Bitmap.createBitmap(placement.width, placement.height, Bitmap.Config.ARGB_8888)
             overlay = frame
             Canvas(frame).apply {
+                drawColor(Color.WHITE)
                 drawBitmap(decoded, null, Rect(0, 0, frame.width, frame.height), Paint(Paint.FILTER_BITMAP_FLAG))
                 drawRect(RectF(geometry.photoX.toFloat() * frame.width / geometry.canvasWidth,
                     geometry.photoY.toFloat() * frame.height / geometry.canvasHeight,

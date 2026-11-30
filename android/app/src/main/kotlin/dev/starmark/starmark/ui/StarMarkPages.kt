@@ -364,8 +364,14 @@ internal fun BatchPage(state: Map<*, *>, command: UiCommand, chromeInsets: Paddi
             }
             if (photos.isNotEmpty()) item(key = "export", span = fullRow) {
                 EditorSettingsCard(insideMargin = cardPadding) {
-                    MainButton("按各自水印导出所选 $count 张", "batch.export", !busy && count > 0,
-                        Modifier.heightIn(min = EditorSettingsDefaults.TouchTarget), glassMaterial = true) { command.send("batch.export") }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(EditorSettingsDefaults.GroupSpacing)) {
+                        MainButton("按各自水印导出所选 $count 张", "batch.export", !busy && count > 0,
+                            Modifier.weight(1f).heightIn(min = EditorSettingsDefaults.TouchTarget), glassMaterial = true) { command.send("batch.export") }
+                        CameraCircle("导出设置", "batch.export.options", MiuixIcons.More, count > 0, !busy) {
+                            command.send("export.options")
+                        }
+                    }
                     if (photos.any { it.text("result") == "失败" }) TextButton("重试失败照片", hapticClick { command.send("batch.export", "failedOnly" to true) }, enabled = !busy)
                 }
             }

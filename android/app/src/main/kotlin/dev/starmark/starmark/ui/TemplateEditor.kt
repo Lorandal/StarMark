@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -18,14 +19,17 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -74,7 +78,7 @@ internal fun TemplateEditorTopBar(state: Map<*, *>, command: UiCommand) {
 
 internal val TemplatePreviewRadius = 10.dp
 
-/** One scroll owner; the actual Flutter child is clipped by MiuixHostLayout. */
+/** The live Flutter preview stays in its own pane while the settings scroll. */
 @Composable
 internal fun TemplateEditorBody(state: Map<*, *>, command: UiCommand, open: (String) -> Unit, insets: PaddingValues,
     bounds: (Rect?) -> Unit, clip: (Rect?, Float) -> Unit) {
@@ -88,36 +92,48 @@ internal fun TemplateEditorBody(state: Map<*, *>, command: UiCommand, open: (Str
     val layout = state.obj("layout")
     val photo = state.obj("photo")
     val ratio = layout.number("width", photo.number("width", 1f)).coerceAtLeast(1f) / layout.number("height", photo.number("height", 1f)).coerceAtLeast(1f)
-    // Keep both insets inside the scroll range. The viewport covers the gesture area;
-    // at the end of the list the final control rests above the gesture or IME.
     val direction = LocalLayoutDirection.current
+    val window = LocalWindowInfo.current.containerSize
+    val feature = separatingEditorFold()
+    var origin by remember { mutableStateOf(Offset.Zero) }
     val sidesAndTop = PaddingValues(start = insets.calculateStartPadding(direction), top = insets.calculateTopPadding(),
         end = insets.calculateEndPadding(direction))
-    Column(Modifier.fillMaxSize().imePadding().testTag("screen.templateEditor")
-        .onGloballyPositioned { viewport = it.findRootCoordinates().localBoundingBoxOf(it, clipBounds = true) }
-        .verticalScroll(rememberScrollState()).padding(PaddingValues(horizontal = 12.dp, vertical = 16.dp).withChromeInsets(sidesAndTop)),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            val width = minOf(maxWidth, 240.dp, 240.dp * ratio)
-            Box(Modifier.size(width, width / ratio).testTag("template.preview").onGloballyPositioned {
-                currentBounds(it.findRootCoordinates().localBoundingBoxOf(it, clipBounds = false))
-                currentClip(viewport, radius)
-            })
+    Box(Modifier.fillMaxSize().testTag("screen.templateEditor")
+        .padding(sidesAndTop).consumeWindowInsets(sidesAndTop)
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).imePadding()) {
+        BoxWithConstraints(Modifier.fillMaxSize()
+            .then(if (feature == null) Modifier else Modifier.onGloballyPositioned { origin = it.positionInWindow() }),
+            contentAlignment = AbsoluteAlignment.TopLeft) {
+            val panes = templateEditorPaneLayout(maxWidth.value, maxHeight.value, window.width > window.height,
+                feature?.relativeTo(origin, density), direction == LayoutDirection.Rtl)
+            val margin = minOf(12.dp, panes.preview.height.dp / 8f, panes.preview.width.dp / 8f)
+            BoxWithConstraints(Modifier.inEditorPane(panes.preview)
+                .onGloballyPositioned { viewport = it.findRootCoordinates().localBoundingBoxOf(it, clipBounds = true) }
+                .padding(margin), contentAlignment = Alignment.Center) {
+                val width = minOf(maxWidth, 240.dp, minOf(maxHeight, 240.dp) * ratio)
+                Box(Modifier.size(width, width / ratio).testTag("template.preview")
+                    .semantics { contentDescription = "水印预览图"; role = Role.Image }
+                    .onGloballyPositioned {
+                        currentBounds(it.findRootCoordinates().localBoundingBoxOf(it, clipBounds = false))
+                        currentClip(viewport, radius)
+                    })
+            }
+            Column(Modifier.inEditorPane(panes.controls).testTag("template.settings").verticalScroll(rememberScrollState())
+                .padding(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (state.obj("staruw").flag("enabled")) {
+                    StaruwControlsPanel(state, command)
+                } else {
+                    PositionPanel(state, command, open, {})
+                    if (state.obj("native").flag("enabled")) NativeLayoutPanel(state, command, showLayouts = false)
+                    EditorSettingsSection("内容与签名", Modifier.testTag("template.content")) {
+                        ContentPanel(state, command, open, {})
+                    }
+                    EditorSettingsSection("字体") { ImportedFontPicker(state, command) }
+                }
+                Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+            }
         }
-        Spacer(Modifier.height(12.dp))
-        if (state.obj("staruw").flag("enabled")) {
-            StaruwControlsPanel(state, command)
-        } else {
-        PositionPanel(state, command, open, {})
-        if (state.obj("native").flag("enabled")) NativeLayoutPanel(state, command, showLayouts = false)
-        EditorSettingsSection("内容与签名", Modifier.testTag("template.content")) {
-            ContentPanel(state, command, open, {})
-        }
-        EditorSettingsSection("字体") {
-            ImportedFontPicker(state, command)
-        }
-        }
-        Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
     }
 }
 

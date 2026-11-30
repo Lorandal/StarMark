@@ -14,6 +14,8 @@ import java.nio.channels.FileChannel
 
 /** Encodes the already rendered, full-resolution pixels once. Never rewrites the source photo. */
 internal object PhotoExporter {
+    fun jpegQuality(args: Map<*, *>) = (args["quality"] as? Number)?.toInt()?.coerceIn(1, 100) ?: 100
+
     private fun photoExportName(original: String?, source: File?): String {
         val name = original?.substringAfterLast('/')?.substringAfterLast('\\')
             ?.takeIf { it.isNotBlank() }
@@ -91,6 +93,7 @@ internal object PhotoExporter {
                 bitmap = composited
             }
             val isSrgb = bitmap.colorSpace?.isSrgb != false
+            val quality = jpegQuality(args)
             val maskPath = args["hdrMaskPath"] as? String
             val mask = maskPath?.let {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -98,30 +101,51 @@ internal object PhotoExporter {
                 require(bounds.outWidth > 0 && bounds.outHeight > 0 && bounds.outWidth.toLong() * bounds.outHeight <= 4_194_304) { "HDR 遮罩无效" }
                 BitmapFactory.decodeFile(it) ?: error("HDR 遮罩读取失败")
             }
+            val pixels = bitmap
             val hdr = try {
+                if (quality < 100) {
+                    encoded.outputStream().buffered().use {
+                        check(pixels.compress(Bitmap.CompressFormat.JPEG, quality, it)) { "JPEG 编码失败" }
+                    }
+                    pixels.recycle()
+                    bitmap = null
+                }
                 source?.let {
                     val x = (args["photoX"] as? Number)?.toInt() ?: 0
                     val y = (args["photoY"] as? Number)?.toInt() ?: 0
                     val w = (args["photoWidth"] as? Number)?.toInt() ?: width
                     val h = (args["photoHeight"] as? Number)?.toInt() ?: height
-                    PhotoHdr.attachToExport(it, bitmap, Rect(x, y, x + w, y + h),
-                        (args["sourceOrientation"] as? Number)?.toInt() ?: 1, mask)
+                    val rect = Rect(x, y, x + w, y + h)
+                    val orientation = (args["sourceOrientation"] as? Number)?.toInt() ?: 1
+                    if (quality < 100) PhotoHdr.attachToEncodedCover(it, encoded, rect, width, height, orientation, mask)
+                    else PhotoHdr.attachToExport(it, pixels, rect, orientation, mask)
                 }
             } finally { mask?.recycle() }
             check(args["hdrExpected"] != true || hdr?.attached == true) { "无法完整保留这张照片的 HDR 数据" }
-            encoded.outputStream().buffered().use {
-                check(bitmap.compress(Bitmap.CompressFormat.JPEG,
-                    (args["quality"] as? Number)?.toInt()?.coerceIn(60, 100) ?: 100, it)) { "JPEG 编码失败" }
+            if (quality == 100) {
+                encoded.outputStream().buffered().use {
+                    check(pixels.compress(Bitmap.CompressFormat.JPEG, quality, it)) { "JPEG 编码失败" }
+                }
+                pixels.recycle()
+                bitmap = null
             }
-            bitmap.recycle()
-            bitmap = null
             TiledPhotoExporter.Result(width, height, isSrgb, hdr)
             }
             val width = rendered.width; val height = rendered.height
             val isSrgb = rendered.isSrgb; val hdr = rendered.hdr
-            val geometry = MotionFrameGeometry(width, height,
+            val geometry = (args["motionGeometry"] as? List<*>)?.let { values ->
+                require(values.size == 6)
+                val v = values.map { (it as Number).toInt() }
+                require(TiledPhotoExporter.validSize(v[0], v[1]))
+                MotionFrameGeometry(v[0], v[1], v[2], v[3], v[4], v[5])
+            } ?: MotionFrameGeometry(width, height,
                 (args["photoX"] as? Number)?.toInt() ?: 0, (args["photoY"] as? Number)?.toInt() ?: 0,
                 (args["photoWidth"] as? Number)?.toInt() ?: width, (args["photoHeight"] as? Number)?.toInt() ?: height)
+            val motionFrame = (args["motionFramePath"] as? String)?.let { path ->
+                File(path).canonicalFile.also {
+                    require(it == File(input.parentFile, "${input.name}.motion-frame.png").canonicalFile && it.isFile)
+                }
+            } ?: encoded
             val writeExif: (File) -> Unit = { target ->
                 val outputExif = ExifInterface(target)
                 PhotoExportMetadata.apply(sourceExif, outputExif, width, height, isSrgb)
@@ -135,7 +159,7 @@ internal object PhotoExporter {
                 PhotoContainers.packagePhoto(encoded, it, packed,
                     args["documentJson"] as? String ?: "{}", args["preserveMotion"] != false,
                     if (geometry.hasFrame) { original, motion ->
-                        MotionFrameRenderer.render(context, original, motion, encoded, geometry, framedMotion)
+                        MotionFrameRenderer.render(context, original, motion, motionFrame, geometry, framedMotion)
                     } else null)
             }
             val ready = if (packaged != null) packed else encoded

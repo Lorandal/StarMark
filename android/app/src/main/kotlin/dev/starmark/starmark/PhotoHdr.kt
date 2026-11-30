@@ -59,6 +59,32 @@ internal object PhotoHdr {
     private val SRGB = ColorSpace.get(ColorSpace.Named.SRGB) as ColorSpace.Rgb
     private val SRGB_LINEAR = DoubleArray(256) { SRGB.eotf.applyAsDouble(it / 255.0) }
 
+    /** A lossy JPEG can change its SDR base considerably. Rebuild the gainmap
+     * against the actual encoded base and store its numeric samples at high quality. */
+    fun attachToEncodedCover(source: File, cover: File, rect: Rect, width: Int, height: Int,
+        orientation: Int, mask: Bitmap?): Attachment {
+        if (Build.VERSION.SDK_INT < 34) return Attachment(false, "api_unsupported")
+        inspectHeader(source).sdrStatus?.let { return Attachment(false, it) }
+        val options = decodeOptions(cover, 2048) ?: error("无法读取 JPEG 封面")
+        val bitmap = BitmapFactory.decodeFile(cover.path, options) ?: error("无法读取 JPEG 封面")
+        try {
+            val scaled = PhotoCompositor.scaledRect(rect, width, height, bitmap.width, bitmap.height)
+            val hdr = attachToExport(source, bitmap, scaled, orientation, mask)
+            if (hdr.attached) {
+                val carrier = File.createTempFile("hdr-carrier-", ".jpg", cover.parentFile)
+                try {
+                    val combined = File.createTempFile("hdr-cover-", ".jpg", cover.parentFile)
+                    try {
+                        carrier.outputStream().buffered().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 100, it)) }
+                        PhotoContainers.attachGainmap(cover, carrier, combined)
+                        java.nio.file.Files.move(combined.toPath(), cover.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                    } finally { combined.delete() }
+                } finally { carrier.delete() }
+            }
+            return hdr
+        } finally { bitmap.recycle() }
+    }
+
     @SuppressLint("NewApi")
     fun inspect(source: File): Inspection {
         val supported = Build.VERSION.SDK_INT >= 34
@@ -334,15 +360,20 @@ internal object PhotoHdr {
     private fun isJpeg(source: File): Boolean = source.inputStream().use { it.read() == 0xff && it.read() == 0xd8 }
 
     private enum class Header(val sdrStatus: String? = null) {
-        SDR_JPEG("sdr_jpeg"), SDR_PNG("sdr_png"), DECLARED_GAINMAP, UNKNOWN
+        SDR_JPEG("sdr_jpeg"), SDR_PNG("sdr_png"), SDR_WEBP("sdr_webp"), DECLARED_GAINMAP, UNKNOWN
     }
 
     /** No Bitmap/Gainmap API is required for the header-only SDR paths. */
     private fun inspectHeader(source: File, icc: SdrIccProfile.JpegParts? = null): Header = RandomAccessFile(source, "r").use { file ->
         if (file.length() < 4) return@use Header.UNKNOWN
-        if (file.readUnsignedShort() != 0xffd8) {
+        val signature = file.readUnsignedShort()
+        if (signature != 0xffd8) {
             file.seek(0)
-            return@use if (isOrdinarySdrPng(file)) Header.SDR_PNG else Header.UNKNOWN
+            return@use when {
+                signature == 0x8950 && isOrdinarySdrPng(file) -> Header.SDR_PNG
+                signature == 0x5249 && isSimpleSdrWebp(file) -> Header.SDR_WEBP
+                else -> Header.UNKNOWN
+            }
         }
         var header = Header.SDR_JPEG
         // Probe JPEG markers before SOS; entropy-coded pixels and trailers are not scanned.
@@ -378,6 +409,30 @@ internal object PhotoHdr {
     }
 
     private val GAINMAP_SEMANTIC = Regex("""\bSemantic\s*=\s*["']GainMap["']|\bSemantic>\s*GainMap\s*<""")
+
+    /** Simple WebP contains only one 8-bit image in the default sRGB space.
+     * Extended chunks, profiles, animation and any trailer remain unclassified. */
+    private fun isSimpleSdrWebp(file: RandomAccessFile): Boolean {
+        if (file.length() < 26 || file.readInt() != 0x52494646) return false // RIFF
+        fun littleUInt() = Integer.reverseBytes(file.readInt()).toLong() and 0xffffffffL
+        if (littleUInt() != file.length() - 8 || file.readInt() != 0x57454250) return false // WEBP
+        val type = file.readInt()
+        val size = littleUInt()
+        if (20L + size + (size and 1L) != file.length()) return false
+        return when (type) {
+            0x56503820 -> { // VP8 key frame
+                if (size < 10) return false
+                val tag = file.readUnsignedByte()
+                file.skipBytes(2)
+                tag and 1 == 0 && (tag ushr 1 and 7) <= 3 && tag and 0x10 != 0 &&
+                    file.readUnsignedByte() == 0x9d && file.readUnsignedShort() == 0x012a &&
+                    (java.lang.Short.reverseBytes(file.readShort()).toInt() and 0x3fff) > 0 &&
+                    (java.lang.Short.reverseBytes(file.readShort()).toInt() and 0x3fff) > 0
+            }
+            0x5650384c -> size >= 5 && file.readUnsignedByte() == 0x2f && littleUInt() ushr 29 == 0L // VP8L
+            else -> false
+        }
+    }
 
     /**
      * A narrow PNG exclusion, not an HDR decoder. Only ordinary 8-bit PNG with implicit/explicit

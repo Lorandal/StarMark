@@ -2,6 +2,7 @@
   {
     "id": "xiaomi-10",
     "title": "Xiaomi 10",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 10"
     ]
@@ -9,6 +10,7 @@
   {
     "id": "xiaomi-10-pro",
     "title": "Xiaomi 10 Pro",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 10 Pro"
     ]
@@ -16,6 +18,7 @@
   {
     "id": "xiaomi-10-lite",
     "title": "Xiaomi 10 Lite",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 10 Lite"
     ]
@@ -23,6 +26,7 @@
   {
     "id": "xiaomi-10-ultra",
     "title": "Xiaomi 10 Ultra",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 10 Ultra"
     ]
@@ -30,6 +34,7 @@
   {
     "id": "xiaomi-10s",
     "title": "Xiaomi 10S",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 10S"
     ]
@@ -37,6 +42,7 @@
   {
     "id": "xiaomi-11",
     "title": "Xiaomi 11",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 11"
     ]
@@ -44,6 +50,7 @@
   {
     "id": "xiaomi-11-pro",
     "title": "Xiaomi 11 Pro",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 11 Pro"
     ]
@@ -51,6 +58,7 @@
   {
     "id": "xiaomi-11-ultra",
     "title": "Xiaomi 11 Ultra",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 11 Ultra"
     ]
@@ -58,6 +66,7 @@
   {
     "id": "xiaomi-11-lite",
     "title": "Xiaomi 11 Lite",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 11 Lite"
     ]
@@ -65,6 +74,7 @@
   {
     "id": "xiaomi-11-lite-ne",
     "title": "Xiaomi 11 Lite NE",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 11 Lite NE"
     ]
@@ -72,6 +82,7 @@
   {
     "id": "xiaomi-12",
     "title": "Xiaomi 12",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 12"
     ]
@@ -79,6 +90,7 @@
   {
     "id": "xiaomi-12x",
     "title": "Xiaomi 12X",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 12X"
     ]
@@ -86,6 +98,7 @@
   {
     "id": "xiaomi-12-pro",
     "title": "Xiaomi 12 Pro",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 12 Pro"
     ]
@@ -93,6 +106,7 @@
   {
     "id": "xiaomi-12-pro-dimensity",
     "title": "Xiaomi 12 Pro Dimensity",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 12 Pro Dimensity"
     ]
@@ -100,6 +114,7 @@
   {
     "id": "xiaomi-12s",
     "title": "Xiaomi 12S",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 12S"
     ]
@@ -107,6 +122,7 @@
   {
     "id": "xiaomi-12s-pro",
     "title": "Xiaomi 12S Pro",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 12S Pro"
     ]
@@ -114,6 +130,7 @@
   {
     "id": "xiaomi-12s-ultra",
     "title": "Xiaomi 12S Ultra",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 12S Ultra"
     ]
@@ -121,6 +138,7 @@
   {
     "id": "xiaomi-13",
     "title": "Xiaomi 13",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 13"
     ]
@@ -128,6 +146,7 @@
   {
     "id": "xiaomi-13-pro",
     "title": "Xiaomi 13 Pro",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 13 Pro"
     ]
@@ -135,6 +154,7 @@
   {
     "id": "xiaomi-13-ultra",
     "title": "Xiaomi 13 Ultra",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 13 Ultra"
     ]
@@ -142,6 +162,7 @@
   {
     "id": "xiaomi-14",
     "title": "Xiaomi 14",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 14"
     ]
@@ -149,6 +170,7 @@
   {
     "id": "xiaomi-14-pro",
     "title": "Xiaomi 14 Pro",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 14 Pro"
     ]
@@ -156,6 +178,7 @@
   {
     "id": "xiaomi-14-pro-ti",
     "title": "Xiaomi 14 Pro Ti",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 14 Pro Ti"
     ]
@@ -163,6 +186,7 @@
   {
     "id": "xiaomi-14-ultra",
     "title": "Xiaomi 14 Ultra",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 14 Ultra"
     ]
@@ -170,6 +194,7 @@
   {
     "id": "xiaomi-15",
     "title": "Xiaomi 15",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 15"
     ]
@@ -177,6 +202,7 @@
   {
     "id": "xiaomi-15-pro",
     "title": "Xiaomi 15 Pro",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 15 Pro"
     ]
@@ -184,6 +210,7 @@
   {
     "id": "xiaomi-15-ultra",
     "title": "Xiaomi 15 Ultra",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 15 Ultra"
     ]
@@ -191,6 +218,7 @@
   {
     "id": "xiaomi-15s-pro",
     "title": "Xiaomi 15S Pro",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 15S Pro"
     ]
@@ -198,6 +226,7 @@
   {
     "id": "xiaomi-17",
     "title": "Xiaomi 17",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 17"
     ]
@@ -205,6 +234,7 @@
   {
     "id": "xiaomi-17-pro",
     "title": "Xiaomi 17 Pro",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 17 Pro"
     ]
@@ -212,6 +242,7 @@
   {
     "id": "xiaomi-17-pro-max",
     "title": "Xiaomi 17 Pro Max",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 17 Pro Max"
     ]
@@ -219,6 +250,7 @@
   {
     "id": "xiaomi-17-ultra",
     "title": "Xiaomi 17 Ultra",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 17 Ultra"
     ]
@@ -226,6 +258,7 @@
   {
     "id": "xiaomi-17-ultra-by-leica",
     "title": "Xiaomi 17 Ultra by Leica",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 17 Ultra by Leica"
     ]
@@ -233,6 +266,7 @@
   {
     "id": "xiaomi-17-max",
     "title": "Xiaomi 17 Max",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 17 Max"
     ]
@@ -240,6 +274,7 @@
   {
     "id": "xiaomi-17t",
     "title": "Xiaomi 17T",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 17T"
     ]
@@ -247,6 +282,7 @@
   {
     "id": "xiaomi-17t-pro",
     "title": "Xiaomi 17T Pro",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 17T Pro"
     ]
@@ -254,6 +290,7 @@
   {
     "id": "xiaomi-18-pro",
     "title": "Xiaomi 18 Pro",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 18 Pro"
     ]
@@ -261,6 +298,7 @@
   {
     "id": "xiaomi-18-pro-max",
     "title": "Xiaomi 18 Pro Max",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 18 Pro Max"
     ]
@@ -268,6 +306,7 @@
   {
     "id": "xiaomi-18-fold",
     "title": "Xiaomi 18 Fold",
+    "series": "Xiaomi数字系列",
     "aliases": [
       "Xiaomi 18 Fold"
     ]
@@ -275,6 +314,7 @@
   {
     "id": "xiaomi-mix-4",
     "title": "Xiaomi MIX 4",
+    "series": "Xiaomi MIX系列",
     "aliases": [
       "Xiaomi MIX 4"
     ]
@@ -282,6 +322,7 @@
   {
     "id": "xiaomi-mix-fold",
     "title": "Xiaomi MIX FOLD",
+    "series": "Xiaomi MIX系列",
     "aliases": [
       "Xiaomi MIX FOLD"
     ]
@@ -289,6 +330,7 @@
   {
     "id": "xiaomi-mix-fold-2",
     "title": "Xiaomi MIX Fold 2",
+    "series": "Xiaomi MIX系列",
     "aliases": [
       "Xiaomi MIX Fold 2"
     ]
@@ -296,6 +338,7 @@
   {
     "id": "xiaomi-mix-fold-3",
     "title": "Xiaomi MIX Fold 3",
+    "series": "Xiaomi MIX系列",
     "aliases": [
       "Xiaomi MIX Fold 3"
     ]
@@ -303,6 +346,7 @@
   {
     "id": "xiaomi-mix-fold-4",
     "title": "Xiaomi MIX Fold 4",
+    "series": "Xiaomi MIX系列",
     "aliases": [
       "Xiaomi MIX Fold 4"
     ]
@@ -310,6 +354,7 @@
   {
     "id": "xiaomi-mix-flip",
     "title": "Xiaomi MIX Flip",
+    "series": "Xiaomi MIX系列",
     "aliases": [
       "Xiaomi MIX Flip"
     ]
@@ -317,6 +362,7 @@
   {
     "id": "xiaomi-mix-flip-2",
     "title": "Xiaomi MIX Flip 2",
+    "series": "Xiaomi MIX系列",
     "aliases": [
       "Xiaomi MIX Flip 2"
     ]
@@ -324,6 +370,7 @@
   {
     "id": "xiaomi-civi",
     "title": "Xiaomi Civi",
+    "series": "Xiaomi Civi系列",
     "aliases": [
       "Xiaomi Civi"
     ]
@@ -331,6 +378,7 @@
   {
     "id": "xiaomi-civi-1s",
     "title": "Xiaomi Civi 1S",
+    "series": "Xiaomi Civi系列",
     "aliases": [
       "Xiaomi Civi 1S"
     ]
@@ -338,6 +386,7 @@
   {
     "id": "xiaomi-civi-2",
     "title": "Xiaomi Civi 2",
+    "series": "Xiaomi Civi系列",
     "aliases": [
       "Xiaomi Civi 2"
     ]
@@ -345,6 +394,7 @@
   {
     "id": "xiaomi-civi-3",
     "title": "Xiaomi Civi 3",
+    "series": "Xiaomi Civi系列",
     "aliases": [
       "Xiaomi Civi 3"
     ]
@@ -352,6 +402,7 @@
   {
     "id": "xiaomi-civi-4-pro",
     "title": "Xiaomi Civi 4 Pro",
+    "series": "Xiaomi Civi系列",
     "aliases": [
       "Xiaomi Civi 4 Pro"
     ]
@@ -359,6 +410,7 @@
   {
     "id": "xiaomi-civi-5-pro",
     "title": "Xiaomi Civi 5 Pro",
+    "series": "Xiaomi Civi系列",
     "aliases": [
       "Xiaomi Civi 5 Pro"
     ]
@@ -366,6 +418,7 @@
   {
     "id": "redmi-9",
     "title": "REDMI 9",
+    "series": "REDMI数字系列",
     "aliases": [
       "REDMI 9"
     ]
@@ -373,6 +426,7 @@
   {
     "id": "redmi-9a",
     "title": "REDMI 9A",
+    "series": "REDMI数字系列",
     "aliases": [
       "REDMI 9A"
     ]
@@ -380,6 +434,7 @@
   {
     "id": "redmi-10a",
     "title": "REDMI 10A",
+    "series": "REDMI数字系列",
     "aliases": [
       "REDMI 10A"
     ]
@@ -387,6 +442,7 @@
   {
     "id": "redmi-12",
     "title": "REDMI 12",
+    "series": "REDMI数字系列",
     "aliases": [
       "REDMI 12"
     ]
@@ -394,6 +450,7 @@
   {
     "id": "redmi-12r",
     "title": "REDMI 12R",
+    "series": "REDMI数字系列",
     "aliases": [
       "REDMI 12R"
     ]
@@ -401,6 +458,7 @@
   {
     "id": "redmi-12c",
     "title": "REDMI 12C",
+    "series": "REDMI数字系列",
     "aliases": [
       "REDMI 12C"
     ]
@@ -408,6 +466,7 @@
   {
     "id": "redmi-13c",
     "title": "REDMI 13C",
+    "series": "REDMI数字系列",
     "aliases": [
       "REDMI 13C"
     ]
@@ -415,6 +474,7 @@
   {
     "id": "redmi-13r",
     "title": "REDMI 13R",
+    "series": "REDMI数字系列",
     "aliases": [
       "REDMI 13R"
     ]
@@ -422,6 +482,7 @@
   {
     "id": "redmi-14c",
     "title": "REDMI 14C",
+    "series": "REDMI数字系列",
     "aliases": [
       "REDMI 14C"
     ]
@@ -429,6 +490,7 @@
   {
     "id": "redmi-14r",
     "title": "REDMI 14R",
+    "series": "REDMI数字系列",
     "aliases": [
       "REDMI 14R"
     ]
@@ -436,6 +498,7 @@
   {
     "id": "redmi-15r",
     "title": "REDMI 15R",
+    "series": "REDMI数字系列",
     "aliases": [
       "REDMI 15R"
     ]
@@ -443,6 +506,7 @@
   {
     "id": "redmi-17c",
     "title": "REDMI 17C",
+    "series": "REDMI数字系列",
     "aliases": [
       "REDMI 17C"
     ]
@@ -450,6 +514,7 @@
   {
     "id": "redmi-17",
     "title": "REDMI 17",
+    "series": "REDMI数字系列",
     "aliases": [
       "REDMI 17"
     ]
@@ -457,6 +522,7 @@
   {
     "id": "redmi-note-9",
     "title": "REDMI Note 9",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 9"
     ]
@@ -464,6 +530,7 @@
   {
     "id": "redmi-note-9-pro",
     "title": "REDMI Note 9 Pro",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 9 Pro"
     ]
@@ -471,6 +538,7 @@
   {
     "id": "redmi-note-10",
     "title": "REDMI Note 10",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 10"
     ]
@@ -478,6 +546,7 @@
   {
     "id": "redmi-note-10-pro",
     "title": "REDMI Note 10 Pro",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 10 Pro"
     ]
@@ -485,6 +554,7 @@
   {
     "id": "redmi-note-11se",
     "title": "REDMI Note 11SE",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 11SE"
     ]
@@ -492,6 +562,7 @@
   {
     "id": "redmi-note-11",
     "title": "REDMI Note 11",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 11"
     ]
@@ -499,6 +570,7 @@
   {
     "id": "redmi-note-11e",
     "title": "REDMI Note 11E",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 11E"
     ]
@@ -506,6 +578,7 @@
   {
     "id": "redmi-note-11-pro",
     "title": "REDMI Note 11 Pro",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 11 Pro"
     ]
@@ -513,6 +586,7 @@
   {
     "id": "redmi-note-11e-pro",
     "title": "REDMI Note 11E Pro",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 11E Pro"
     ]
@@ -520,6 +594,7 @@
   {
     "id": "redmi-note-11-pro-plus",
     "title": "REDMI Note 11 Pro+",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 11 Pro+"
     ]
@@ -527,6 +602,7 @@
   {
     "id": "redmi-note-11t-pro",
     "title": "REDMI Note 11T Pro",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 11T Pro"
     ]
@@ -534,6 +610,7 @@
   {
     "id": "redmi-note-11t-pro-plus",
     "title": "REDMI Note 11T Pro+",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 11T Pro+"
     ]
@@ -541,6 +618,7 @@
   {
     "id": "redmi-note-11r",
     "title": "REDMI Note 11R",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 11R"
     ]
@@ -548,6 +626,7 @@
   {
     "id": "redmi-note-12",
     "title": "REDMI Note 12",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 12"
     ]
@@ -555,6 +634,7 @@
   {
     "id": "redmi-note-12r-pro",
     "title": "REDMI Note 12R Pro",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 12R Pro"
     ]
@@ -562,6 +642,7 @@
   {
     "id": "redmi-note-12r",
     "title": "REDMI Note 12R",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 12R"
     ]
@@ -569,6 +650,7 @@
   {
     "id": "redmi-note-12-pro",
     "title": "REDMI Note 12 Pro",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 12 Pro"
     ]
@@ -576,6 +658,7 @@
   {
     "id": "redmi-note-12-pro-speed",
     "title": "REDMI Note 12 Pro Speed",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 12 Pro Speed"
     ]
@@ -583,6 +666,7 @@
   {
     "id": "redmi-note-12-pro-plus",
     "title": "REDMI Note 12 Pro+",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 12 Pro+"
     ]
@@ -590,6 +674,7 @@
   {
     "id": "redmi-note-12-discovery",
     "title": "REDMI Note 12 Discovery",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 12 Discovery"
     ]
@@ -597,6 +682,7 @@
   {
     "id": "redmi-note-12t-pro",
     "title": "REDMI Note 12T Pro",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 12T Pro"
     ]
@@ -604,6 +690,7 @@
   {
     "id": "redmi-note-12-turbo",
     "title": "REDMI Note 12 Turbo",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 12 Turbo"
     ]
@@ -611,6 +698,7 @@
   {
     "id": "redmi-note-13",
     "title": "REDMI Note 13",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 13"
     ]
@@ -618,6 +706,7 @@
   {
     "id": "redmi-note-13-pro",
     "title": "REDMI Note 13 Pro",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 13 Pro"
     ]
@@ -625,6 +714,7 @@
   {
     "id": "redmi-note-13-pro-plus",
     "title": "REDMI Note 13 Pro+",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 13 Pro+"
     ]
@@ -632,6 +722,7 @@
   {
     "id": "redmi-note-13r",
     "title": "REDMI Note 13R",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 13R"
     ]
@@ -639,6 +730,7 @@
   {
     "id": "redmi-note-13r-pro",
     "title": "REDMI Note 13R Pro",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 13R Pro"
     ]
@@ -646,6 +738,7 @@
   {
     "id": "redmi-note-14",
     "title": "REDMI Note 14",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 14"
     ]
@@ -653,6 +746,7 @@
   {
     "id": "redmi-note-14-pro",
     "title": "REDMI Note 14 Pro",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 14 Pro"
     ]
@@ -660,6 +754,7 @@
   {
     "id": "redmi-note-14-pro-plus",
     "title": "REDMI Note 14 Pro+",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 14 Pro+"
     ]
@@ -667,6 +762,7 @@
   {
     "id": "redmi-note-15r-pro",
     "title": "REDMI Note 15R Pro",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 15R Pro"
     ]
@@ -674,6 +770,7 @@
   {
     "id": "redmi-note-15",
     "title": "REDMI Note 15",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 15"
     ]
@@ -681,6 +778,7 @@
   {
     "id": "redmi-note-15-pro",
     "title": "REDMI Note 15 Pro",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 15 Pro"
     ]
@@ -688,6 +786,7 @@
   {
     "id": "redmi-note-15-pro-plus",
     "title": "REDMI Note 15 Pro+",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 15 Pro+"
     ]
@@ -695,6 +794,7 @@
   {
     "id": "redmi-note-15r",
     "title": "REDMI Note 15R",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 15R"
     ]
@@ -702,6 +802,7 @@
   {
     "id": "redmi-note-17",
     "title": "REDMI Note 17",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 17"
     ]
@@ -709,6 +810,7 @@
   {
     "id": "redmi-note-17-pro",
     "title": "REDMI Note 17 Pro",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 17 Pro"
     ]
@@ -716,6 +818,7 @@
   {
     "id": "redmi-note-17-pro-new",
     "title": "REDMI Note 17 Pro New",
+    "series": "REDMI Note系列",
     "aliases": [
       "REDMI Note 17 Pro New"
     ]
@@ -723,6 +826,7 @@
   {
     "id": "redmi-k30",
     "title": "REDMI K30",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K30"
     ]
@@ -730,6 +834,7 @@
   {
     "id": "redmi-k30i",
     "title": "REDMI K30i",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K30i"
     ]
@@ -737,6 +842,7 @@
   {
     "id": "redmi-k30-pro",
     "title": "REDMI K30 Pro",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K30 Pro"
     ]
@@ -744,6 +850,7 @@
   {
     "id": "redmi-k30-pro-zoom",
     "title": "REDMI K30 Pro Zoom",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K30 Pro Zoom"
     ]
@@ -751,6 +858,7 @@
   {
     "id": "redmi-k30-ultra",
     "title": "REDMI K30 Ultra",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K30 Ultra"
     ]
@@ -758,6 +866,7 @@
   {
     "id": "redmi-k30s-ultra",
     "title": "REDMI K30S Ultra",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K30S Ultra"
     ]
@@ -765,6 +874,7 @@
   {
     "id": "redmi-k40",
     "title": "REDMI K40",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K40"
     ]
@@ -772,6 +882,7 @@
   {
     "id": "redmi-k40-pro",
     "title": "REDMI K40 Pro",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K40 Pro"
     ]
@@ -779,6 +890,7 @@
   {
     "id": "redmi-k40-pro-plus",
     "title": "REDMI K40 Pro+",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K40 Pro+"
     ]
@@ -786,6 +898,7 @@
   {
     "id": "redmi-k40-gaming",
     "title": "REDMI K40 Gaming",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K40 Gaming"
     ]
@@ -793,6 +906,7 @@
   {
     "id": "redmi-k40s",
     "title": "REDMI K40S",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K40S"
     ]
@@ -800,6 +914,7 @@
   {
     "id": "redmi-k50",
     "title": "REDMI K50",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K50"
     ]
@@ -807,6 +922,7 @@
   {
     "id": "redmi-k50-pro",
     "title": "REDMI K50 Pro",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K50 Pro"
     ]
@@ -814,6 +930,7 @@
   {
     "id": "redmi-k50g",
     "title": "REDMI K50G",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K50G"
     ]
@@ -821,6 +938,7 @@
   {
     "id": "redmi-k50-ultra",
     "title": "REDMI K50 Ultra",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K50 Ultra"
     ]
@@ -828,6 +946,7 @@
   {
     "id": "redmi-k60",
     "title": "REDMI K60",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K60"
     ]
@@ -835,6 +954,7 @@
   {
     "id": "redmi-k60-pro",
     "title": "REDMI K60 Pro",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K60 Pro"
     ]
@@ -842,6 +962,7 @@
   {
     "id": "redmi-k60e",
     "title": "REDMI K60E",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K60E"
     ]
@@ -849,6 +970,7 @@
   {
     "id": "redmi-k60-ultra",
     "title": "REDMI K60 Ultra",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K60 Ultra"
     ]
@@ -856,6 +978,7 @@
   {
     "id": "redmi-k70",
     "title": "REDMI K70",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K70"
     ]
@@ -863,6 +986,7 @@
   {
     "id": "redmi-k70-pro",
     "title": "REDMI K70 Pro",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K70 Pro"
     ]
@@ -870,6 +994,7 @@
   {
     "id": "redmi-k70e",
     "title": "REDMI K70E",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K70E"
     ]
@@ -877,6 +1002,7 @@
   {
     "id": "redmi-k70-ultra",
     "title": "REDMI K70 Ultra",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K70 Ultra"
     ]
@@ -884,6 +1010,7 @@
   {
     "id": "redmi-k80",
     "title": "REDMI K80",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K80"
     ]
@@ -891,6 +1018,7 @@
   {
     "id": "redmi-k80-pro",
     "title": "REDMI K80 Pro",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K80 Pro"
     ]
@@ -898,6 +1026,7 @@
   {
     "id": "redmi-k80-pro-alsc",
     "title": "REDMI K80 Pro ALSC",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K80 Pro ALSC"
     ]
@@ -905,6 +1034,7 @@
   {
     "id": "redmi-k80-ultra",
     "title": "REDMI K80 Ultra",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K80 Ultra"
     ]
@@ -912,6 +1042,7 @@
   {
     "id": "redmi-k90",
     "title": "REDMI K90",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K90"
     ]
@@ -919,6 +1050,7 @@
   {
     "id": "redmi-k90-pro-max",
     "title": "REDMI K90 Pro Max",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K90 Pro Max"
     ]
@@ -926,6 +1058,7 @@
   {
     "id": "redmi-k90-pro-max-alsc",
     "title": "REDMI K90 Pro Max ALSC",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K90 Pro Max ALSC"
     ]
@@ -933,6 +1066,7 @@
   {
     "id": "redmi-k90-max",
     "title": "REDMI K90 Max",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K90 Max"
     ]
@@ -940,6 +1074,7 @@
   {
     "id": "redmi-k90-ultra",
     "title": "REDMI K90 Ultra",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K90 Ultra"
     ]
@@ -947,6 +1082,7 @@
   {
     "id": "redmi-k100",
     "title": "REDMI K100",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K100"
     ]
@@ -954,6 +1090,7 @@
   {
     "id": "redmi-k100-pro",
     "title": "REDMI K100 Pro",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K100 Pro"
     ]
@@ -961,6 +1098,7 @@
   {
     "id": "redmi-k100-pro-max",
     "title": "REDMI K100 Pro Max",
+    "series": "REDMI K系列",
     "aliases": [
       "REDMI K100 Pro Max"
     ]
@@ -968,6 +1106,7 @@
   {
     "id": "redmi-turbo-3",
     "title": "REDMI Turbo 3",
+    "series": "REDMI Turbo系列",
     "aliases": [
       "REDMI Turbo 3"
     ]
@@ -975,6 +1114,7 @@
   {
     "id": "redmi-turbo-4",
     "title": "REDMI Turbo 4",
+    "series": "REDMI Turbo系列",
     "aliases": [
       "REDMI Turbo 4"
     ]
@@ -982,6 +1122,7 @@
   {
     "id": "redmi-turbo-4-pro",
     "title": "REDMI Turbo 4 Pro",
+    "series": "REDMI Turbo系列",
     "aliases": [
       "REDMI Turbo 4 Pro"
     ]
@@ -989,6 +1130,7 @@
   {
     "id": "redmi-turbo-5",
     "title": "REDMI Turbo 5",
+    "series": "REDMI Turbo系列",
     "aliases": [
       "REDMI Turbo 5"
     ]
@@ -996,6 +1138,7 @@
   {
     "id": "redmi-turbo-5-max",
     "title": "REDMI Turbo 5 Max",
+    "series": "REDMI Turbo系列",
     "aliases": [
       "REDMI Turbo 5 Max"
     ]
@@ -1003,6 +1146,7 @@
   {
     "id": "redmi-10x",
     "title": "REDMI 10X",
+    "series": "REDMI X系列",
     "aliases": [
       "REDMI 10X"
     ]
@@ -1010,6 +1154,7 @@
   {
     "id": "redmi-10x-pro",
     "title": "REDMI 10X Pro",
+    "series": "REDMI X系列",
     "aliases": [
       "REDMI 10X Pro"
     ]
@@ -1017,6 +1162,7 @@
   {
     "id": "redmi-r70",
     "title": "REDMI R70",
+    "series": "REDMI R系列",
     "aliases": [
       "REDMI R70"
     ]
@@ -1024,6 +1170,7 @@
   {
     "id": "redmi-r70m",
     "title": "REDMI R70m",
+    "series": "REDMI R系列",
     "aliases": [
       "REDMI R70m"
     ]
@@ -1031,6 +1178,7 @@
   {
     "id": "redmi-m100",
     "title": "REDMI M100",
+    "series": "REDMI M系列",
     "aliases": [
       "REDMI M100"
     ]
@@ -1038,6 +1186,7 @@
   {
     "id": "redmi-m100-pro",
     "title": "REDMI M100 Pro",
+    "series": "REDMI M系列",
     "aliases": [
       "REDMI M100 Pro"
     ]

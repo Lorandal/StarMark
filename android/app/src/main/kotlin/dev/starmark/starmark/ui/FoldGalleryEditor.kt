@@ -209,6 +209,11 @@ private fun FoldGalleryBody(state: Map<*, *>, command: UiCommand, dialog: (Strin
                                     }
                                 }
                             }
+                        } else if (state.usesPresetModelPicker(shown)) {
+                            val current = shown == (nested ?: tool)
+                            PresetModelPicker(state, command, { if (current) nested = null },
+                                modifier = Modifier.fillMaxSize().testTag("editor.inline.models"),
+                                contentPadding = PaddingValues(top = panelTop, bottom = scrollEnd), inline = true, active = current)
                         } else {
                             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = panelTop, bottom = scrollEnd)
                                 .testTag("editor.inline.$shown"), verticalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -8,7 +8,6 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.math.ceil
 import kotlin.math.floor
-import kotlin.math.roundToInt
 
 /** Large photos never enter a whole-image RGBA buffer or a GPU texture. */
 internal object TiledPhotoExporter {
@@ -63,12 +62,14 @@ internal object TiledPhotoExporter {
         require(!rect.isEmpty && Rect(0,0,width,height).contains(rect))
         val orientation = (args["sourceOrientation"] as? Number)?.toInt() ?: 1
         require(orientation in 0..8)
+        val quality = PhotoExporter.jpegQuality(args)
+        val sample = PhotoCompositor.sourceSampleSize(bounds.outWidth, bounds.outHeight, rect, orientation)
         val transform = sourceMatrix(bounds.outWidth, bounds.outHeight, rect, orientation)
         val inverse = Matrix().apply { check(transform.invert(this)) }
         @Suppress("DEPRECATION")
         val decoder = BitmapRegionDecoder.newInstance(source.path, false) ?: error("原片不支持分块解码")
         try {
-            StreamingJpeg(destination, width, height, (args["quality"] as? Number)?.toInt()?.coerceIn(60,100) ?: 100,
+            StreamingJpeg(destination, width, height, quality,
                 iccProfile(space)).use { encoder ->
                 var y = 0
                 while (y < height) {
@@ -89,17 +90,21 @@ internal object TiledPhotoExporter {
                         if (visible.intersect(0,y,width,y+h)) {
                             val raw = RectF(visible)
                             inverse.mapRect(raw)
-                            // One-pixel overlap supplies bilinear taps at strip boundaries.
-                            val region = Rect(maxOf(0, floor(raw.left).toInt()-1), maxOf(0,floor(raw.top).toInt()-1),
-                                minOf(bounds.outWidth,ceil(raw.right).toInt()+1), minOf(bounds.outHeight,ceil(raw.bottom).toInt()+1))
+                            // Keep the decoder grid aligned between strips and include one
+                            // sampled pixel of overlap for filtering at their boundaries.
+                            fun start(v: Float) = (floor(v).toInt() - sample).coerceAtLeast(0) / sample * sample
+                            fun end(v: Float, limit: Int) = minOf(limit, ((ceil(v).toInt() + 2 * sample - 1) / sample) * sample)
+                            val region = Rect(start(raw.left), start(raw.top),
+                                end(raw.right, bounds.outWidth), end(raw.bottom, bounds.outHeight))
                             val photo = decoder.decodeRegion(region, BitmapFactory.Options().apply {
                                 inPreferredConfig = if (linear) Bitmap.Config.RGBA_F16 else Bitmap.Config.ARGB_8888
                                 inPreferredColorSpace = space
+                                inSampleSize = sample
                             }) ?: error("原片分块解码失败")
                             try {
                                 if (Build.VERSION.SDK_INT >= 34 && photo.hasGainmap()) photo.setGainmap(null)
                                 canvas.save(); canvas.clipRect(rect); canvas.concat(transform)
-                                canvas.drawBitmap(photo,region.left.toFloat(),region.top.toFloat(),Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG))
+                                canvas.drawBitmap(photo, null, region, Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG))
                                 canvas.restore()
                             } finally { photo.recycle() }
                         }
@@ -120,13 +125,19 @@ internal object TiledPhotoExporter {
             }
         } finally { decoder.recycle() }
 
+        if (quality < 100) {
+            val mask = (args["hdrMaskPath"] as? String)?.let { decodeBounded(privateFile(it)) }
+            val hdr = try { PhotoHdr.attachToEncodedCover(source, destination, rect, width, height, orientation, mask) }
+                finally { mask?.recycle() }
+            check(args["hdrExpected"] != true || hdr.attached) { "无法完整保留这张照片的 HDR 数据" }
+            return Result(width, height, space.isSrgb, hdr)
+        }
+
         // Gainmap reconstruction already samples the source at <=4096 and the map at <=1024.
         // A bounded colour-managed composition supplies the same normalized output geometry.
         val preview = decodeBounded(privateFile(json.getString("previewPath")))
         var backgroundPreview: Bitmap? = null
-        val scaledRect = Rect((rect.left.toDouble()*preview.width/width).roundToInt(),
-            (rect.top.toDouble()*preview.height/height).roundToInt(), (rect.right.toDouble()*preview.width/width).roundToInt(),
-            (rect.bottom.toDouble()*preview.height/height).roundToInt())
+        val scaledRect = PhotoCompositor.scaledRect(rect, width, height, preview.width, preview.height)
         var composition: Bitmap? = null
         var mask: Bitmap? = null
         var carrier: File? = null

@@ -39,7 +39,7 @@ internal data class FoldPhotoAlignment(val centerYInPane: Float?, val outerInset
 
 internal fun editorPaneLayout(
     width: Float, height: Float, landscape: Boolean, controlsMinimum: Float, fold: EditorFold? = null, rtl: Boolean = false,
-    trailingSpace: Float = 0f,
+    trailingSpace: Float = 0f, maxStackedPreviewHeight: (Float) -> Float = { Float.POSITIVE_INFINITY },
 ): EditorPanes {
     var area = EditorPaneBounds(0f, 0f, width, height)
     if (fold != null) {
@@ -75,10 +75,18 @@ internal fun editorPaneLayout(
         val preview = if (rtl) area.copy(left = controls.right + gap) else area.copy(right = controls.left - gap)
         return EditorPanes(preview, controls, sideBySide = true)
     }
-    val edge = area.top + minOf(area.height * (if (area.height < 400f) .34f else .65f),
+    val edge = area.top + minOf(maxStackedPreviewHeight(area.height), area.height * (if (area.height < 400f) .34f else .65f),
         (area.height - controlsMinimum).coerceAtLeast(0f))
     return EditorPanes(area.copy(bottom = edge), area.copy(top = edge), sideBySide = false)
 }
+
+internal fun templateEditorPaneLayout(width: Float, height: Float, landscape: Boolean, fold: EditorFold? = null,
+                                      rtl: Boolean = false): EditorPanes =
+    editorPaneLayout(width, height, landscape, controlsMinimum = 0f, fold = fold, rtl = rtl) { usableHeight ->
+        // Reserve the settings space on the usable side of the hinge, including when the IME is open.
+        val settingsHeight = minOf(192f, usableHeight * .75f)
+        minOf(264f, usableHeight - settingsHeight)
+    }
 
 /** One slider gesture shares an id and the document revision at its start. */
 internal class AdjustmentSession {

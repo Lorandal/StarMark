@@ -21,6 +21,8 @@ import '../services/app_updates.dart';
 import '../services/batch_photo_session.dart';
 import '../services/reversible_edit.dart';
 
+part 'photo_export_workflow.dart';
+
 /// The native shell owns presentation; this bridge owns editor commands/state.
 class NativeUiBridge extends ChangeNotifier {
   NativeUiBridge(this.photoEditor, {AppUpdateService? updateService})
@@ -202,6 +204,8 @@ class NativeUiBridge extends ChangeNotifier {
   bool _attached = false, _disposed = false, _operationBusy = false;
   bool _statePending = false, _stateScheduled = false, _stateSending = false;
   bool _batchRunning = false, _cancelled = false;
+  _PhotoExportDialog? _exportDialog;
+  int _exportDialogId = 0;
   bool _importPending = false;
   String? _operationTitle;
   int _operationId = 0;
@@ -217,6 +221,8 @@ class NativeUiBridge extends ChangeNotifier {
     'xiaomiImageBlur': true,
     'reduceMotion': false,
     'staticPhotoExport': false,
+    'exportQualityPercent': 100,
+    'exportSizePercent': 100,
     'autoRemoveWatermark': false,
     'replaceDefaultParameterIcon': false,
     'defaultParameterIcon': builtinEmblems.first['asset'],
@@ -276,6 +282,7 @@ class NativeUiBridge extends ChangeNotifier {
         ...?_styleImportProgress,
         'result': _styleImportResult,
       },
+      'exportDialog': _exportDialog?.toJson(),
       'export': {
         'active': editor.exportStage != null,
         'stage': editor.exportStage,
@@ -967,6 +974,8 @@ class NativeUiBridge extends ChangeNotifier {
             'xiaomiImageBlur',
             'reduceMotion',
             'staticPhotoExport',
+            'exportQualityPercent',
+            'exportSizePercent',
             'autoRemoveWatermark',
             'replaceDefaultParameterIcon',
             'defaultParameterIcon',
@@ -1209,6 +1218,12 @@ class NativeUiBridge extends ChangeNotifier {
       if (command['version'] != 1) throw const FormatException('不支持此界面协议版本');
       final action = command['action'];
       if (action is! String) throw const FormatException('命令缺少操作名称');
+      if (_exportDialog != null && action == 'navigate.back') {
+        if (!_exportDialog!.saving) _exportDialog = null;
+        publish();
+        return {'ok': true};
+      }
+      if (action == 'navigate') _exportDialog = null;
       if ((_switchingBatch || (_batchEditor != null && busy)) &&
           (action == 'navigate' || action == 'navigate.back')) {
         return _failure('请等待当前任务完成');
@@ -1475,10 +1490,22 @@ class NativeUiBridge extends ChangeNotifier {
           });
         case 'photo.export':
           cancelInteraction();
-          await _exclusive(() async {
-            await editor.export();
-            await editor.saveDraft();
-          }, title: null);
+          await _requestPhotoExport(_PhotoExportScope.photo);
+        case 'export.options':
+          cancelInteraction();
+          await _requestPhotoExport(
+            _page == 'batch'
+                ? _PhotoExportScope.selection
+                : _batchEditor != null
+                ? _PhotoExportScope.batchPhoto
+                : _PhotoExportScope.photo,
+            options: true,
+          );
+        case 'export.preview':
+        case 'export.apply':
+        case 'export.confirm':
+        case 'export.dismiss':
+          await _handlePhotoExportDialog(action, command);
         case 'draft.restore':
           final draft = editor.drafts
               .where((d) => d['id'] == command['id'])
@@ -1866,9 +1893,7 @@ class NativeUiBridge extends ChangeNotifier {
           _pendingBatchStyle = null;
         case 'batch.exportCurrent':
           if (_batchEditor == null) throw const FormatException('请先打开批量照片');
-          await _exclusive(() async {
-            await editor.export();
-          }, title: null);
+          await _requestPhotoExport(_PhotoExportScope.batchPhoto);
         case 'batch.toggle':
           final id = command['id'];
           if (!_batch.any((p) => p.id == id)) {
@@ -1899,7 +1924,11 @@ class NativeUiBridge extends ChangeNotifier {
           }
         case 'batch.export':
           cancelInteraction();
-          await _exportBatch(failedOnly: command['failedOnly'] == true);
+          await _requestPhotoExport(
+            command['failedOnly'] == true
+                ? _PhotoExportScope.failed
+                : _PhotoExportScope.selection,
+          );
         case 'batch.cancel':
           if (_batchRunning) _cancelled = true;
         case 'settings.update':
@@ -2401,35 +2430,26 @@ class NativeUiBridge extends ChangeNotifier {
     _session.pendingContent.remove(_session.lastPhoto);
   }
 
-  Future<void> _exportBatch({bool failedOnly = false}) async {
-    final photos = _batch
-        .where(
-          (p) => failedOnly
-              ? _session.results[p.id] == '失败'
-              : _selected.contains(p.id),
-        )
-        .toList(growable: false);
-    if (photos.isEmpty) throw const FormatException('请先选择要导出的照片');
-    final styles = {
-      for (final p in photos) p.id: _session.histories[p.id]!.current,
-    };
-    final staticOutput = editor.staticPhotoExport;
+  Future<void> _exportBatch(_PhotoExportDialog request) async {
     _completed = 0;
     _failed = 0;
-    _total = photos.length;
+    _total = request.items.length;
     _cancelled = false;
     _batchRunning = true;
     publish();
     try {
-      for (final photo in photos) {
+      for (final item in request.items) {
+        final photo = item.photo;
         if (_cancelled || _disposed) break;
         try {
           _session.results[photo.id] = 'saving';
           await flushBatch();
           await editor.export(
             photo: photo,
-            style: styles[photo.id]!,
-            staticOutput: staticOutput,
+            style: item.style,
+            staticOutput: request.staticOutput,
+            qualityPercent: request.quality,
+            sizePercent: request.size,
           );
           _session.results[photo.id] = '已导出';
         } catch (_) {
@@ -2486,11 +2506,16 @@ class NativeUiBridge extends ChangeNotifier {
             'xiaomiImageBlur',
             'reduceMotion',
             'staticPhotoExport',
+            'exportQualityPercent',
+            'exportSizePercent',
             'autoRemoveWatermark',
             'replaceDefaultParameterIcon',
             'defaultParameterIcon',
             'defaultParameterIconShape',
           }.contains(key),
+        ) ||
+        ['exportQualityPercent', 'exportSizePercent'].any(
+          (key) => patch.containsKey(key) && !_validExportPercent(patch[key]),
         ) ||
         (patch.containsKey('theme') &&
             !{'system', 'light', 'dark'}.contains(patch['theme'])) ||
@@ -2533,12 +2558,18 @@ class NativeUiBridge extends ChangeNotifier {
 
   Future<void> _updateSettings(Map<String, dynamic> patch) async {
     _validatedSettings(patch);
+    final exportOnly =
+        patch.isNotEmpty &&
+        patch.keys.every(
+          (key) => key == 'exportQualityPercent' || key == 'exportSizePercent',
+        );
     final job = _settingsTail.then((_) async {
       final next = _validatedSettings(patch);
       final directory = editor.directory;
       if (directory == null && !editor.testMode) throw StateError('应用存储不可用');
-      if (next['replaceDefaultParameterIcon'] == true ||
-          patch.containsKey('defaultParameterIcon')) {
+      if (!exportOnly &&
+          (next['replaceDefaultParameterIcon'] == true ||
+              patch.containsKey('defaultParameterIcon'))) {
         if (directory == null) throw StateError('应用存储不可用');
         await photoEditor.parameterIconLibrary.ensureAsset(
           next['defaultParameterIcon'] as String,
@@ -2562,11 +2593,13 @@ class NativeUiBridge extends ChangeNotifier {
         }
       }
       _settings = next;
-      await editor.setXiaomiImageBlur(next['xiaomiImageBlur'] == true);
-      await editor.setXiaomiGlassWatermark(next['glassWatermark'] == true);
-      editor.staticPhotoExport = next['staticPhotoExport'] == true;
-      editor.autoRemoveWatermark = next['autoRemoveWatermark'] == true;
-      await _applyParameterIconSetting(next);
+      if (!exportOnly) {
+        await editor.setXiaomiImageBlur(next['xiaomiImageBlur'] == true);
+        await editor.setXiaomiGlassWatermark(next['glassWatermark'] == true);
+        editor.staticPhotoExport = next['staticPhotoExport'] == true;
+        editor.autoRemoveWatermark = next['autoRemoveWatermark'] == true;
+        await _applyParameterIconSetting(next);
+      }
       publish();
     });
     _settingsTail = job.catchError((Object _) {});

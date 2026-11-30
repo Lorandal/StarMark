@@ -67,7 +67,7 @@ internal fun EditorPanel(
         "position" -> PositionPanel(state, command, openPanel, closePanel, standalone = true)
         "border" -> if (state.obj("native").flag("enabled")) NativeLayoutPanel(state, command) else BorderPanel(state, command, closePanel)
         "color" -> if (!state.obj("native").flag("enabled") || state.obj("native").flag("supportsColor")) ColorPanel(state, command, closePanel)
-        "models" -> ModelPanel(state, command, closePanel)
+        "models" -> PresetModelPicker(state, command, closePanel)
         "history" -> HistoryPanel(state, command, closePanel)
     }
 }
@@ -375,21 +375,6 @@ internal fun PanelTextField(
             }
         },
     )
-}
-
-@Composable
-private fun ModelPanel(state: Map<*, *>, command: UiCommand, close: () -> Unit) {
-    val current = state.obj("document").text("modelId")
-    var query by rememberSaveable { mutableStateOf("") }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ChromeSearchField(query, { query = it }, "搜索型号", "model.search", enabled = state.editable())
-        Card(Modifier.fillMaxWidth(), cornerRadius = if (state.obj("template").flag("active")) 20.dp else 24.dp, colors = glassCardColors()) {
-            RadioButtonPreference("按照片自动匹配", current.isEmpty(), { command.send("model.choose", "id" to ""); close() }, enabled = state.editable(), modifier = Modifier.testTag("model.auto"))
-            state.rows("models").filter { it.text("title").contains(query, true) }.forEach { row ->
-                RadioButtonPreference(row.text("title"), current == row.text("id"), { command.send("model.choose", "id" to row.text("id")); close() }, enabled = state.editable(), modifier = Modifier.testTag("model.${row.text("id")}"))
-            }
-        }
-    }
 }
 
 @Composable

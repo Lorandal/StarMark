@@ -8,6 +8,26 @@ import java.io.File
  * The Flutter layer is premultiplied sRGB; Canvas converts only its decoration pixels.
  */
 internal object PhotoCompositor {
+    /** Largest decoder sample that still supplies every requested upright pixel. */
+    fun sourceSampleSize(rawWidth: Int, rawHeight: Int, rect: Rect, orientation: Int): Int {
+        val rotated = orientation in 5..8
+        val wantedWidth = if (rotated) rect.height() else rect.width()
+        val wantedHeight = if (rotated) rect.width() else rect.height()
+        require(wantedWidth > 0 && wantedHeight > 0)
+        var sample = 1
+        while (rawWidth / (2 * sample) >= wantedWidth && rawHeight / (2 * sample) >= wantedHeight) sample *= 2
+        return sample
+    }
+
+    fun scaledRect(rect: Rect, width: Int, height: Int, targetWidth: Int, targetHeight: Int): Rect {
+        fun edge(value: Int, target: Int, original: Int) = ((value.toLong() * target + original / 2) / original).toInt()
+        val left = edge(rect.left, targetWidth, width).coerceIn(0, targetWidth - 1)
+        val top = edge(rect.top, targetHeight, height).coerceIn(0, targetHeight - 1)
+        return Rect(left, top,
+            edge(rect.right, targetWidth, width).coerceIn(left + 1, targetWidth),
+            edge(rect.bottom, targetHeight, height).coerceIn(top + 1, targetHeight))
+    }
+
     fun compose(source: File, layer: Bitmap, rect: Rect, orientation: Int, background: Bitmap? = null, decodeEdge: Int? = null, linear: Boolean = false): Bitmap {
         require(!rect.isEmpty && rect.left >= 0 && rect.top >= 0 &&
             rect.right <= layer.width && rect.bottom <= layer.height)
@@ -17,6 +37,7 @@ internal object PhotoCompositor {
             bounds.outWidth.toLong() * bounds.outHeight <= if (decodeEdge == null) 32_000_000 else TiledPhotoExporter.SOURCE_PIXELS) { "原图尺寸超出导出范围" }
         val original = BitmapFactory.decodeFile(source.path, BitmapFactory.Options().apply {
             inPreferredConfig = if (linear) Bitmap.Config.RGBA_F16 else Bitmap.Config.ARGB_8888
+            inSampleSize = if (decodeEdge == null) sourceSampleSize(bounds.outWidth, bounds.outHeight, rect, orientation) else 1
             if (decodeEdge != null) {
                 require(decodeEdge in 1..4096)
                 while (maxOf(bounds.outWidth,bounds.outHeight)/inSampleSize.coerceAtLeast(1) > decodeEdge) inSampleSize = inSampleSize.coerceAtLeast(1)*2

@@ -80,6 +80,7 @@ fun StarMarkShell(
                 ShellContent(shellState, onCommand, onCanvasBounds, onCanvasMotion, onCanvasClip, onEditorViewport)
                 AppUpdateDialog(state.obj("appUpdate"), state.flag("ready") && !state.flag("busy"), onCommand)
                 PhotoExportProgress(state.obj("export"))
+                PhotoExportDialog(state.obj("exportDialog"), onCommand)
                 ImportWorkflow(state.obj("import"), onCommand)
                 val operation = state.obj("operation")
                 DeferredOperationProgress(operation.flag("active") && !state.obj("export").flag("active") && !state.obj("import").flag("active"),
@@ -225,8 +226,7 @@ private fun ShellContent(state: Map<*, *>, command: UiCommand, onCanvasBounds: (
             val editorBatch = state.obj("batch")
             // Keep the drawer's motion when a compact editor selects the next photo and auto-closes.
             val trayReveal = if (shown == "editor" && editorBatch.flag("active")) rememberBatchTrayReveal(editorBatch.flag("expanded")) else null
-            // The photo editor's fixed preview starts below its chrome. The template editor
-            // scrolls both its preview and its Compose preference rows under the header.
+            // The template header's feather extends into the fixed Flutter preview pane.
             val chromeBackdrop = if (shown == "templateEditor") {
                 rememberTemplateHeaderBackdrop(routeBackdropNeeded && current, templatePreviewBounds, colors.background)
             } else rememberLayerBackdrop(onDraw = {
@@ -383,11 +383,16 @@ private fun ShellContent(state: Map<*, *>, command: UiCommand, onCanvasBounds: (
                 val guarded: UiCommand = { action, args ->
                     if (shown == currentPanel || (action == "adjust" && args["phase"] == "cancel")) command(action, args)
                 }
-                Column(Modifier.fillMaxWidth().heightIn(max = maxHeight * .72f).verticalScroll(rememberScrollState()).imePadding()
-                    .then(if (isCurrent) Modifier.testTag("editor.panel.${shown ?: "closed"}") else Modifier.clearAndSetSemantics {}.focusProperties { canFocus = false }.pointerInput(Unit) {
-                        awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } } }
-                    }), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (shown != null) EditorPanel(shown, state, guarded, { if (shown == currentPanel) changePanel(it) }, { if (shown == currentPanel) changePanel(null) })
+                val panelModifier = Modifier.fillMaxWidth().heightIn(max = maxHeight * .72f)
+                val input = if (isCurrent) Modifier.testTag("editor.panel.${shown ?: "closed"}") else Modifier.clearAndSetSemantics {}.focusProperties { canFocus = false }.pointerInput(Unit) {
+                    awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } } }
+                }
+                val close: () -> Unit = { if (shown == currentPanel) changePanel(null) }
+                if (state.usesPresetModelPicker(shown)) {
+                    PresetModelPicker(state, guarded, close, modifier = panelModifier.then(input), active = isCurrent)
+                } else Column(panelModifier.verticalScroll(rememberScrollState()).imePadding().then(input),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (shown != null) EditorPanel(shown, state, guarded, { if (shown == currentPanel) changePanel(it) }, close)
                 }
             }
         }

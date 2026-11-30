@@ -31,6 +31,7 @@ import 'xiaomi_renderer.dart';
 import 'xiaomi_background_choices.dart';
 import 'font_metrics.dart';
 import 'high_resolution_export.dart';
+import 'photo_export_options.dart';
 import 'xiaomi_capabilities.dart';
 import 'watermark_renderer.dart';
 import 'staruw_renderer.dart';
@@ -43,6 +44,7 @@ import '../services/staruw/font_file.dart';
 import '../services/staruw/package_validation.dart';
 import '../services/parameter_icon_removal.dart';
 export '../services/watermark_style.dart';
+export 'photo_export_options.dart';
 
 class EditorController extends ChangeNotifier {
   final bool testMode;
@@ -2430,19 +2432,128 @@ class EditorController extends ChangeNotifier {
     notifyListeners();
   }
 
+  EditDocument _exportDocument(EditDocument? style) =>
+      StaruwNativeAdapter.project(
+        withPresetModelTitle(
+          effectiveDocument(style ?? document),
+          modelCatalog,
+        ),
+      );
+
+  Future<CanvasLayout> prepareExportLayout({
+    PhotoAsset? photo,
+    EditDocument? style,
+  }) async {
+    final a = photo ?? asset, d = _exportDocument(style);
+    if (!d.enabled) return d.layout(a.width, a.height);
+    if (d.isStaruwScene) {
+      return StaruwGeometry(
+        a.width,
+        a.height,
+        StaruwControls(d).scene()['canvas'] as Map,
+      ).layout;
+    }
+    if (d.xiaomiConfig == null) return d.layout(a.width, a.height);
+    await _prepareRegions(d);
+    final package = await _loadPackage(d.packageId);
+    final resolved = await resolveFont(
+      d.font.resolveFor(a.metadata),
+      packageId: d.packageId,
+      bindings: d.resourceBindings,
+    );
+    await _prepareLunarBindings(d, a);
+    // The OEM builder measures using the specified photo's EXIF and logical
+    // dimensions. Its image is only drawn later, so any loaded preview suffices.
+    final available = preview;
+    final image = available ?? await decode(a.preview, bundled: a.sample);
+    try {
+      return _makeNativePlan(d, a, image, package, resolved, null).layout;
+    } finally {
+      if (available == null) image.dispose();
+    }
+  }
+
+  Future<({int width, int height})> exportDimensions({
+    PhotoAsset? photo,
+    EditDocument? style,
+    int sizePercent = 100,
+  }) async {
+    final layout = scaledExportLayout(
+      await prepareExportLayout(photo: photo, style: style),
+      sizePercent,
+    );
+    return (width: layout.width, height: layout.height);
+  }
+
+  final _exportSizeProbes = Expando<Future<Map>>();
+
+  Future<Map> _readExportSizeProbe(PhotoAsset photo) async {
+    final path = await _nativeSource(photo);
+    final probe = await NativeBridge.call<Map>('photo.exportSizeProbe', {
+      'path': path,
+      'qualityLevels': PhotoExportBasis.qualityLevels,
+    });
+    return probe ?? {'sourceBytes': await File(path).length()};
+  }
+
+  Future<PhotoExportBasis> prepareExportEstimate({
+    PhotoAsset? photo,
+    EditDocument? style,
+    CanvasLayout? layout,
+  }) async {
+    final a = photo ?? asset;
+    final canvas = layout ?? await prepareExportLayout(photo: a, style: style);
+    final job = _exportSizeProbes[a] ??= _readExportSizeProbe(a);
+    late final Map probe;
+    try {
+      probe = await job;
+    } catch (_) {
+      if (identical(job, _exportSizeProbes[a])) _exportSizeProbes[a] = null;
+      rethrow;
+    }
+    final sourceBytes = (probe['sourceBytes'] as num).toInt();
+    final motionBytes = (probe['motionBytes'] as num?)?.toInt() ?? 0;
+    final gainmapBytes = (probe['gainmapBytes'] as num?)?.toInt() ?? 0;
+    final sourceDensity =
+        ((sourceBytes - motionBytes - gainmapBytes) / (a.width * a.height))
+            .clamp(.025, 4.0);
+    List<double> rates(String key, List<double> fallback) {
+      final values = probe[key];
+      if (values is! List ||
+          values.length != PhotoExportBasis.qualityLevels.length) {
+        return fallback;
+      }
+      return [for (final rate in values) (rate as num).toDouble()];
+    }
+
+    final native = rates('jpegBytesPerPixel', [
+      for (final factor in [.05, .25, .4, .65, 1.0, 1.4, 2.5])
+        sourceDensity * factor,
+    ]);
+    return PhotoExportBasis(
+      layout: canvas,
+      sourceBytes: sourceBytes,
+      motionBytes: motionBytes,
+      documentBytes: utf8
+          .encode(jsonEncode(_exportDocument(style).toJson()))
+          .length,
+      gainmapBytes: gainmapBytes,
+      nativeRates: native,
+      reducedRates: rates('reducedJpegBytesPerPixel', native),
+    );
+  }
+
   Future<Map<String, dynamic>> export({
     PhotoAsset? photo,
     EditDocument? style,
     bool? staticOutput,
+    int qualityPercent = 100,
+    int sizePercent = 100,
   }) async {
     if (busy) throw StateError('导出任务进行中');
-    final a = photo ?? asset,
-        d = StaruwNativeAdapter.project(
-          withPresetModelTitle(
-            effectiveDocument(style ?? document),
-            modelCatalog,
-          ),
-        );
+    RangeError.checkValueInInterval(qualityPercent, 1, 100, 'qualityPercent');
+    RangeError.checkValueInInterval(sizePercent, 1, 100, 'sizePercent');
+    final a = photo ?? asset, d = _exportDocument(style);
     staruwNeed(!d.staruwPreserved, 'E_CAPABILITY', '保留模式水印不能导出照片');
     final preserveMotion = !(staticOutput ?? staticPhotoExport);
     if (directory == null) throw StateError('应用存储不可用');
@@ -2460,7 +2571,7 @@ class EditorController extends ChangeNotifier {
     var blurToned = false;
     ui.Picture? recording;
     StaruwRenderPlan? scene;
-    File? temp, hdrMask, photoBackground;
+    File? temp, hdrMask, photoBackground, motionFrame;
     TiledDecorationExport? tiledExport;
     XiaomiRenderPlan? native;
     try {
@@ -2499,9 +2610,10 @@ class EditorController extends ChangeNotifier {
       native = !d.enabled || d.xiaomiConfig == null
           ? null
           : _makeNativePlan(d, a, full, package!, resolvedFamily, null);
-      final layout =
+      final originalLayout =
           scene?.layout ?? native?.layout ?? d.layout(a.width, a.height);
-      if (!layout.withinBudget) {
+      final layout = scaledExportLayout(originalLayout, sizePercent);
+      if (!originalLayout.withinBudget || !layout.withinBudget) {
         throw const FormatException(
           '照片超过 2.1 亿像素、画布超过 5.2 亿像素或边长超过 32768；原图不会被修改',
         );
@@ -2529,8 +2641,8 @@ class EditorController extends ChangeNotifier {
           {
             'path': await _nativeSource(a),
             'orientation': a.orientation,
-            'width': layout.width,
-            'height': layout.height,
+            'width': originalLayout.width,
+            'height': originalLayout.height,
             'radius': d.blur,
           },
           _blurTone(d),
@@ -2713,6 +2825,59 @@ class EditorController extends ChangeNotifier {
           maskPicture.dispose();
         }
       }
+      final hasFrame =
+          originalLayout.photoX != 0 ||
+          originalLayout.photoY != 0 ||
+          originalLayout.photoWidth != originalLayout.width ||
+          originalLayout.photoHeight != originalLayout.height;
+      final motionLayout =
+          sizePercent < 100 &&
+              preserveMotion &&
+              hasFrame &&
+              (a.live || features?['live'] == true)
+          ? originalLayout
+          : null;
+      if (motionLayout != null &&
+          math.max(layout.width, layout.height) <
+              math.min(
+                2160,
+                math.max(motionLayout.width, motionLayout.height),
+              )) {
+        // Motion playback has its own resolution. A small JPEG cover cannot
+        // supply the exterior material of a much larger playback frame.
+        final factor = math.min(
+          1.0,
+          2160 / math.max(motionLayout.width, motionLayout.height),
+        );
+        final w = math.max(1, (motionLayout.width * factor).round());
+        final h = math.max(1, (motionLayout.height * factor).round());
+        final recorder = ui.PictureRecorder();
+        final canvas = ui.Canvas(recorder);
+        painter.paintDecorationLayer(
+          canvas,
+          ui.Size(w.toDouble(), h.toDouble()),
+        );
+        final picture = recorder.endRecording();
+        try {
+          final image = await picture.toImage(w, h);
+          try {
+            final bytes = (await image.toByteData(
+              format: ui.ImageByteFormat.png,
+            ))!;
+            motionFrame = File('${temp.path}.motion-frame.png');
+            await motionFrame.writeAsBytes(
+              bytes.buffer.asUint8List(
+                bytes.offsetInBytes,
+                bytes.lengthInBytes,
+              ),
+            );
+          } finally {
+            image.dispose();
+          }
+        } finally {
+          picture.dispose();
+        }
+      }
       full.dispose();
       full = null;
       blurImage?.dispose();
@@ -2738,7 +2903,17 @@ class EditorController extends ChangeNotifier {
           'hdrExpected': requiresHdr,
           'preserveMotion': preserveMotion,
           'documentJson': jsonEncode(d.toJson()),
-          'quality': 100,
+          'quality': qualityPercent,
+          if (motionLayout != null)
+            'motionGeometry': [
+              motionLayout.width,
+              motionLayout.height,
+              motionLayout.photoX,
+              motionLayout.photoY,
+              motionLayout.photoWidth,
+              motionLayout.photoHeight,
+            ],
+          'motionFramePath': ?motionFrame?.path,
         }))!,
       );
       message = '已保存 ${result['width']} × ${result['height']} 到相册';
@@ -2759,6 +2934,9 @@ class EditorController extends ChangeNotifier {
         if (hdrMask != null && await hdrMask.exists()) await hdrMask.delete();
         if (photoBackground != null && await photoBackground.exists()) {
           await photoBackground.delete();
+        }
+        if (motionFrame != null && await motionFrame.exists()) {
+          await motionFrame.delete();
         }
       } finally {
         _activeDraftResources.remove(heldResources);

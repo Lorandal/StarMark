@@ -288,6 +288,9 @@ class MainActivity : FlutterFragmentActivity() {
                 "photo.features" -> background(result) {
                     PhotoImportPreparation.features(privateFile(args["path"] as String))
                 }
+                "photo.exportSizeProbe" -> background(result) {
+                    PhotoExportSizeProbe.measure(privateFile(args["path"] as String), args["qualityLevels"] as List<*>)
+                }
                 "fonts" -> background(result) { listFonts() }
                 "prepareFont" -> background(result) { prepareFont(args["id"] as String) }
                 "saveZip" -> {

@@ -145,6 +145,7 @@ internal fun CameraEditorTopBar(state: Map<*, *>, command: UiCommand, sideHistor
 }
 
 internal fun photoMenuEntries(batch: Boolean) = buildList {
+    add(MorphMenuEntry("export.options", "导出设置", ReferenceIcons.Adjust))
     add(if (batch) MorphMenuEntry("batch.exportCurrent", "导出当前照片", MiuixIcons.Image)
         else MorphMenuEntry("photo.import", "更换照片", MiuixIcons.Image))
     add(MorphMenuEntry("history", "编辑历史", MiuixIcons.Undo))
@@ -325,7 +326,7 @@ internal fun separatingEditorFold(): FoldingFeature? {
     return changes.collectAsStateWithLifecycle(initialValue = null).value
 }
 
-private fun FoldingFeature.relativeTo(origin: Offset, density: androidx.compose.ui.unit.Density): EditorFold = with(density) {
+internal fun FoldingFeature.relativeTo(origin: Offset, density: androidx.compose.ui.unit.Density): EditorFold = with(density) {
     if (orientation == FoldingFeature.Orientation.VERTICAL)
         EditorFold(true, (bounds.left - origin.x).toDp().value, (bounds.right - origin.x).toDp().value)
     else EditorFold(false, (bounds.top - origin.y).toDp().value, (bounds.bottom - origin.y).toDp().value)
@@ -384,6 +385,12 @@ private fun InlineEditorTools(
                             .padding(start = EditorToolsSidePadding, end = EditorToolsSidePadding, top = top, bottom = bottom)
                             .then(if (shortPane) Modifier.verticalScroll(panelScroll) else Modifier)
                             .testTag("editor.inline.styles"))
+                } else if (state.usesPresetModelPicker(shown)) {
+                    PresetModelPicker(state, guarded, { if (current) closeNested() },
+                        modifier = Modifier.fillMaxSize().absolutePadding(right = controlsRightInset).testTag("editor.inline.models"),
+                        contentPadding = PaddingValues(start = EditorToolsSidePadding, end = EditorToolsSidePadding,
+                            top = 12.dp, bottom = if (keyboardOpen || trailingTabs) bottomClearance else bottomClearance + 12.dp),
+                        inline = true, active = current)
                 } else Box(
                     Modifier.fillMaxWidth()
                         .absolutePadding(right = if (formReachesRail) controlsRightInset else 0.dp)
