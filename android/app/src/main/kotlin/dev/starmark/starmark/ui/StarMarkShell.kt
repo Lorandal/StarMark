@@ -81,6 +81,8 @@ fun StarMarkShell(
                 AppUpdateDialog(state.obj("appUpdate"), state.flag("ready") && !state.flag("busy"), onCommand)
                 PhotoExportProgress(state.obj("export"))
                 PhotoExportDialog(state.obj("exportDialog"), onCommand)
+                PrivacyCopyDialog(state.flag("privacyPrompt"), state.flag("privacyCustomScene"), onCommand)
+                TemplateDiagnosticsDialog(state.obj("templateDiagnostics"), onCommand)
                 ImportWorkflow(state.obj("import"), onCommand)
                 val operation = state.obj("operation")
                 DeferredOperationProgress(operation.flag("active") && !state.obj("export").flag("active") && !state.obj("import").flag("active"),
@@ -429,8 +431,6 @@ internal fun EditorCanvas(
                 })
             }
         }
-        val warnings = (state["modelWarnings"] as? List<*>)?.filterIsInstance<String>().orEmpty()
-        if (warnings.isNotEmpty()) SupportingText("部分机型字符缺少 SVG：${warnings.joinToString(" · ")}")
     }
 }
 

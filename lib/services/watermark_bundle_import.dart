@@ -8,6 +8,7 @@ import 'package:crypto/crypto.dart';
 import 'watermark_package.dart';
 import 'watermark_repository.dart';
 import 'native_bridge.dart';
+import 'staruw/contract.dart' show StaruwException;
 
 const watermarkBundleZipLimit = 1024 * 1024 * 1024;
 const watermarkBundleOuterLimit = 1024 * 1024 * 1024;
@@ -370,9 +371,7 @@ class WatermarkBundleImporter {
           WatermarkImportItem(
             path,
             'failed',
-            message: error is FormatException
-                ? error.message
-                : error.toString(),
+            message: _importDiagnostic(error),
           ),
         );
       }
@@ -574,10 +573,15 @@ List<_Header> _scan(InputFileStream input) {
       null,
       reserved,
       '',
-      error is FormatException ? error.message : error.toString(),
+      _importDiagnostic(error),
       error is WatermarkImportAbort,
     );
   }
+}
+
+String _importDiagnostic(Object error) {
+  if (error is StaruwException) return error.toString();
+  return error is FormatException ? error.message : error.toString();
 }
 
 Future<(WatermarkPackage?, int, String, String?, bool)> _decodeChildAsync(

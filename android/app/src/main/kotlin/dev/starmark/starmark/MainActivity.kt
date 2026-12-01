@@ -217,9 +217,12 @@ class MainActivity : FlutterFragmentActivity() {
                     val snapshot = call.arguments as? Map<*, *>
                     if (snapshot?.get("version") != 1) {
                         result.error("protocol", "不支持的界面协议", null)
+                    } else if (snapshot["reuseModels"] == true && !uiState.containsKey("models")) {
+                        result.success(false)
                     } else {
-                        uiState = snapshot.toMap()
-                        result.success(null)
+                        uiState = if (snapshot["reuseModels"] == true) snapshot + mapOf("models" to uiState["models"])
+                            else snapshot.toMap()
+                        result.success(true)
                         updateCanvasPresentation(canvasHorizontalBias)
                         if (launchUpdatePending && snapshot["ready"] == true && snapshot["busy"] != true) {
                             launchUpdatePending = false

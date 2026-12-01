@@ -17,7 +17,7 @@ internal object TiledPhotoExporter {
     const val STRIP_HEIGHT = 128
     const val TILE_WIDTH = 2048
     data class Result(val width: Int, val height: Int, val isSrgb: Boolean, val hdr: PhotoHdr.Attachment?)
-    private data class Tile(val rect: Rect, val file: File)
+    private data class Tile(val rect: Rect, val file: File, val transparent: Boolean)
 
     fun validSize(width: Int, height: Int) = width in 1..MAX_EDGE && height in 1..MAX_EDGE &&
         width.toLong() * height <= MAX_PIXELS
@@ -33,6 +33,7 @@ internal object TiledPhotoExporter {
         fun privateFile(path: String): File = File(path).canonicalFile.also {
             require(it.isFile && it.toPath().startsWith(root.toPath()) && it != source.canonicalFile && it != destination.canonicalFile)
         }
+        val verifiedEmpty = HashSet<Triple<File, Int, Int>>()
         fun tiles(array: JSONArray): List<Tile> {
             require(array.length() == ((width + TILE_WIDTH - 1) / TILE_WIDTH) * ((height + STRIP_HEIGHT - 1) / STRIP_HEIGHT)) {
                 "大图分块数量不完整"
@@ -44,7 +45,17 @@ internal object TiledPhotoExporter {
                 val w = row.getInt("width"); val h = row.getInt("height")
                 require(x in 0 until width && y in 0 until height && x % TILE_WIDTH == 0 && y % STRIP_HEIGHT == 0)
                 require(w == minOf(TILE_WIDTH, width - x) && h == minOf(STRIP_HEIGHT, height - y) && occupied.add(x to y))
-                Tile(Rect(x,y,x+w,y+h), privateFile(row.getString("path")))
+                val file = privateFile(row.getString("path"))
+                val transparent = row.optBoolean("transparent", false)
+                if (transparent && verifiedEmpty.add(Triple(file, w, h))) {
+                    val bitmap = decodeTile(file, w, h)
+                    try {
+                        val pixels = IntArray(w * h)
+                        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+                        require(pixels.all { it ushr 24 == 0 }) { "透明分块包含可见像素" }
+                    } finally { bitmap.recycle() }
+                }
+                Tile(Rect(x,y,x+w,y+h), file, transparent)
             }
         }
         val decoration = tiles(json.getJSONArray("tiles")).groupBy { it.rect.top }
@@ -170,12 +181,17 @@ internal object TiledPhotoExporter {
         return BitmapFactory.decodeFile(file.path) ?: error("分块预览无法读取")
     }
 
+    private fun decodeTile(file: File, width: Int, height: Int): Bitmap {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        require(bounds.outWidth == width && bounds.outHeight == height)
+        return BitmapFactory.decodeFile(file.path) ?: error("水印分块无法读取")
+    }
+
     private fun drawTiles(canvas: Canvas, rows: List<Tile>) {
         for (tile in rows) {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(tile.file.path,bounds)
-            require(bounds.outWidth == tile.rect.width() && bounds.outHeight == tile.rect.height())
-            val bitmap = BitmapFactory.decodeFile(tile.file.path) ?: error("水印分块无法读取")
+            if (tile.transparent) continue
+            val bitmap = decodeTile(tile.file, tile.rect.width(), tile.rect.height())
             try { canvas.drawBitmap(bitmap,tile.rect.left.toFloat(),tile.rect.top.toFloat(),null) }
             finally { bitmap.recycle() }
         }

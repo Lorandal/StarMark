@@ -50,6 +50,7 @@ class PhotoExportBasis {
     int qualityPercent = 100,
     int sizePercent = 100,
     bool staticOutput = false,
+    bool embedOriginal = true,
   }) {
     RangeError.checkValueInInterval(qualityPercent, 1, 100, 'qualityPercent');
     final target = scaledExportLayout(layout, sizePercent);
@@ -82,8 +83,7 @@ class PhotoExportBasis {
       width: target.width,
       height: target.height,
       bytes:
-          sourceBytes +
-          documentBytes +
+          (embedOriginal ? sourceBytes + documentBytes : 0) +
           3072 +
           cover.round() +
           (gainmapBytes * gainScale * gainScale).round() +

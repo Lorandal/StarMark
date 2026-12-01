@@ -10,11 +10,13 @@ class BatchPhotoSession {
   final selected = <String>{};
   final histories = <String, EditHistory>{};
   final results = <String, String>{};
+  final failureReasons = <String, String>{};
   final pendingContent = <String, Map<String, dynamic>>{};
   String? lastPhoto;
   bool expanded = true;
   EditDocument? defaultDesign;
   Future<void> _writes = Future.value();
+  int _checkpoint = 0;
 
   void removeSelected() {
     photos.removeWhere((p) => selected.contains(p.id));
@@ -22,6 +24,7 @@ class BatchPhotoSession {
       histories.remove(id);
       pendingContent.remove(id);
       results.remove(id);
+      failureReasons.remove(id);
     }
     if (selected.contains(lastPhoto)) lastPhoto = photos.firstOrNull?.id;
     selected.clear();
@@ -41,6 +44,7 @@ class BatchPhotoSession {
           'history': ?histories[p.id]?.toJson(),
           'content': ?pendingContent[p.id],
           'result': ?results[p.id],
+          if (results[p.id] == '失败') 'reason': ?failureReasons[p.id],
         },
     ],
     'lastPhoto': lastPhoto,
@@ -72,16 +76,48 @@ class BatchPhotoSession {
           }
           if (item['result'] case final String status) {
             loaded.results[photo.id] = status == 'saving' ? '待核对' : status;
+            if (status == '失败' && item['reason'] is String) {
+              loaded.failureReasons[photo.id] = item['reason'] as String;
+            }
           }
         }
         final design = data['defaultDesign'] == null
             ? null
             : EditDocument.fromJson(data['defaultDesign']);
+        final checkpoint = (data['checkpoint'] as int?) ?? 0;
+        final journal = File('${file.path}.results');
+        if (await journal.exists()) {
+          final ids = loaded.photos.map((p) => p.id).toSet();
+          final lines = await journal.readAsString(encoding: const Utf8Codec(allowMalformed: true));
+          for (final line in const LineSplitter().convert(lines)) {
+            if (line.isEmpty) continue;
+            try {
+              final entry = jsonDecode(line);
+              if (entry is! Map || entry['checkpoint'] != checkpoint ||
+                  !ids.contains(entry['id'])) {
+                continue;
+              }
+              final id = entry['id'] as String;
+              final status = entry['result'];
+              if (status is! String) continue;
+              loaded.results[id] = status == 'saving' ? '待核对' : status;
+              if (status == '失败' && entry['reason'] is String) {
+                loaded.failureReasons[id] = entry['reason'] as String;
+              } else {
+                loaded.failureReasons.remove(id);
+              }
+            } on FormatException {
+              // Power loss may leave one incomplete append.
+            }
+          }
+        }
+        _checkpoint = checkpoint;
         photos.addAll(loaded.photos);
         selected.addAll(loaded.selected);
         histories.addAll(loaded.histories);
         pendingContent.addAll(loaded.pendingContent);
         results.addAll(loaded.results);
+        failureReasons.addAll(loaded.failureReasons);
         expanded = data['expanded'] != false;
         lastPhoto = data['lastPhoto'] as String?;
         defaultDesign = design;
@@ -98,9 +134,38 @@ class BatchPhotoSession {
     final job = _writes.then((_) async {
       final file = File('${directory.path}/batch-session.json');
       final temp = File('${file.path}.tmp');
-      await temp.writeAsString(jsonEncode(toJson()), flush: true);
+      final next = _checkpoint + 1;
+      await temp.writeAsString(jsonEncode({...toJson(), 'checkpoint': next}), flush: true);
       if (await file.exists()) await file.rename('${file.path}.bak');
       await temp.rename(file.path);
+      _checkpoint = next;
+      final journal = File('${file.path}.results');
+      if (await journal.exists()) await journal.delete();
+    });
+    _writes = job.catchError((Object _) {});
+    return job;
+  }
+
+  /// A flushed start record lets recovery distinguish an interrupted save
+  /// from a confirmed failure. Only explicit failures are retried by the UI.
+  Future<void> recordResult(Directory? directory, String id, String status, {String? reason}) {
+    results[id] = status;
+    if (reason == null) {
+      failureReasons.remove(id);
+    } else {
+      failureReasons[id] = reason;
+    }
+    if (directory == null) return Future.value();
+    final job = _writes.then((_) async {
+      final entry = jsonEncode({
+        'checkpoint': _checkpoint,
+        'id': id,
+        'result': status,
+        'reason': ?reason,
+      });
+      // A leading newline also isolates an interrupted previous append.
+      await File('${directory.path}/batch-session.json.results')
+          .writeAsString('\n$entry\n', mode: FileMode.append, flush: true);
     });
     _writes = job.catchError((Object _) {});
     return job;

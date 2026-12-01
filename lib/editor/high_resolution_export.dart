@@ -81,6 +81,7 @@ class TiledDecorationExport {
               'width': w,
               'height': h,
               'path': encoded.path,
+              if (transparentTiles[(w, h)] == encoded) 'transparent': true,
             });
             onProgress?.call(++done, total);
             // Allow input, progress and cancellation to run between raster jobs.

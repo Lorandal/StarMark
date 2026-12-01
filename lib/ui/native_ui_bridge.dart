@@ -37,6 +37,7 @@ class NativeUiBridge extends ChangeNotifier {
   }
 
   static const channel = MethodChannel('dev.starmark/ui');
+  static const _recentStyleLimit = 8;
   int canvasBackground = 0x00000000;
   double canvasHorizontalBias = 0;
   final EditorController photoEditor;
@@ -205,6 +206,7 @@ class NativeUiBridge extends ChangeNotifier {
   bool _statePending = false, _stateScheduled = false, _stateSending = false;
   bool _batchRunning = false, _cancelled = false;
   _PhotoExportDialog? _exportDialog;
+  bool _privacyPrompt = false;
   int _exportDialogId = 0;
   bool _importPending = false;
   String? _operationTitle;
@@ -212,6 +214,7 @@ class NativeUiBridge extends ChangeNotifier {
   String? _importStage;
   bool _styleImportCancelled = false;
   Map<String, dynamic>? _styleImportProgress, _styleImportResult;
+  StylePreset? _describedStyle;
   Future<void> _settingsTail = Future.value();
   Map<String, dynamic> _settings = {
     'theme': 'system',
@@ -223,6 +226,10 @@ class NativeUiBridge extends ChangeNotifier {
     'staticPhotoExport': false,
     'exportQualityPercent': 100,
     'exportSizePercent': 100,
+    'exportEmbedOriginal': true,
+    'exportPresets': <Map<String, dynamic>>[],
+    'favoriteStyles': <String>[],
+    'recentStyles': <String>[],
     'autoRemoveWatermark': false,
     'replaceDefaultParameterIcon': false,
     'defaultParameterIcon': builtinEmblems.first['asset'],
@@ -232,13 +239,18 @@ class NativeUiBridge extends ChangeNotifier {
 
   bool get busy => _operationBusy || _batchRunning || editor.busy;
 
-  Map<String, dynamic> get snapshot {
+  List<Map<String, dynamic>>? _acknowledgedModels;
+  Map<String, dynamic> get snapshot => _buildSnapshot(includeModels: true);
+
+  Map<String, dynamic> _buildSnapshot({required bool includeModels}) {
     final doc = editor.effectiveDocument();
-    final document = _copy(doc.toJson())
+    final serialized = doc.toJson();
+    final selectedDesign = doc.packageId.isEmpty ? jsonEncode(serialized) : null;
+    final document = _copy(Map.of(serialized)
       ..remove('xiaomiConfig')
       ..remove('resourceBindings')
       ..remove('staruwConfig')
-      ..remove('staruwReport');
+      ..remove('staruwReport'));
     if (doc.xiaomiConfig != null) {
       document['xiaomiOptions'] = effectiveMetadataOptions(
         editor.asset.metadata,
@@ -251,6 +263,8 @@ class NativeUiBridge extends ChangeNotifier {
         'active': _templateEditor != null,
         'id': _editingTemplate?.id,
         'title': _editingTemplate?.title,
+        'favorite': (_settings['favoriteStyles'] as List).contains(_editingTemplate?.id),
+        'hasDiagnostics': (_editingTemplate?.document.staruwReport['diagnostics'] as List?)?.isNotEmpty == true,
         'dirty':
             _templateEditor != null &&
             _initialTemplate != jsonEncode(editor.document.toJson()),
@@ -282,7 +296,12 @@ class NativeUiBridge extends ChangeNotifier {
         ...?_styleImportProgress,
         'result': _styleImportResult,
       },
-      'exportDialog': _exportDialog?.toJson(),
+      'privacyPrompt': _privacyPrompt,
+      if (_privacyPrompt) 'privacyCustomScene': editor.document.isStaruw,
+      'exportDialog': _exportDialog == null ? null : {
+        ..._exportDialog!.toJson(),
+        if (_exportDialog!.options) 'presets': _settings['exportPresets'],
+      },
       'export': {
         'active': editor.exportStage != null,
         'stage': editor.exportStage,
@@ -290,12 +309,16 @@ class NativeUiBridge extends ChangeNotifier {
         'highResolution': editor.exportHighResolution,
       },
       'revision': editor.revision,
+      if (_describedStyle case final style?)
+        'templateDiagnostics': {
+          'title': style.title,
+          'preserve': style.document.staruwPreserved,
+          'items': style.document.staruwReport['diagnostics'] ?? const [],
+        },
       'materialRevision': editor.nativeMaterialRevision,
       'message': _message,
       'messageId': _messageId,
       'saveStatus': editor.saveStatus,
-      'modelWarnings':
-          editor.renderAssets?.modelLockup?.warnings ?? const <String>[],
       'photo': {
         ...editor.asset.toJson(),
         'parameters': editor.asset.metadata.parameters,
@@ -333,8 +356,8 @@ class NativeUiBridge extends ChangeNotifier {
                 : '自定义水印',
             'selected': doc.packageId.isNotEmpty
                 ? doc.packageId == style.document.packageId
-                : jsonEncode(doc.toJson()) ==
-                      jsonEncode(style.document.toJson()),
+                : style.document.packageId.isEmpty &&
+                      selectedDesign == jsonEncode(style.document.toJson()),
           },
       ],
       'drafts': [for (final draft in editor.drafts) _draftRow(draft)],
@@ -376,7 +399,8 @@ class NativeUiBridge extends ChangeNotifier {
         'effective': editor.effectiveFont.toJson(),
         'automatic': doc.font.automatic,
       },
-      'models': [for (final model in editor.modelCatalog) _copy(model)],
+      if (includeModels) 'models': [for (final model in editor.modelCatalog) _copy(model)],
+      if (!includeModels) 'reuseModels': true,
       'native': {..._nativeState(doc), ...editor.alignmentState},
       'regions': {
         ...regionSupport(doc),
@@ -414,6 +438,8 @@ class NativeUiBridge extends ChangeNotifier {
               'selected': _selected.contains(photo.id),
               'adjusted': _session.histories[photo.id]?.canUndo == true,
               'result': _session.results[photo.id],
+              if (_session.results[photo.id] == '失败')
+                'failureReason': _session.failureReasons[photo.id],
             },
         ],
         'selectedCount': _selected.length,
@@ -976,6 +1002,10 @@ class NativeUiBridge extends ChangeNotifier {
             'staticPhotoExport',
             'exportQualityPercent',
             'exportSizePercent',
+            'exportEmbedOriginal',
+            'exportPresets',
+            'favoriteStyles',
+            'recentStyles',
             'autoRemoveWatermark',
             'replaceDefaultParameterIcon',
             'defaultParameterIcon',
@@ -984,6 +1014,19 @@ class NativeUiBridge extends ChangeNotifier {
             if (raw.containsKey(key)) key: raw[key],
         });
         _settings = next;
+        final storedRecent = raw['recentStyles'];
+        if (storedRecent is List &&
+            storedRecent.length != (next['recentStyles'] as List).length) {
+          try {
+            await _updateSettings(
+              {},
+              derive: () => {'recentStyles': _settings['recentStyles']},
+              preserveBackup: name == 'ui-settings.json.bak',
+            );
+          } on FileSystemException {
+            // Keep the normalized in-memory settings if migration cannot write.
+          }
+        }
         await editor.setXiaomiImageBlur(next['xiaomiImageBlur'] == true);
         await editor.setXiaomiGlassWatermark(next['glassWatermark'] == true);
         editor.staticPhotoExport = next['staticPhotoExport'] == true;
@@ -1053,11 +1096,17 @@ class NativeUiBridge extends ChangeNotifier {
 
   Future<void> _sendState() async {
     try {
-      await channel.invokeMethod<void>('state', snapshot);
+      final models = editor.modelCatalog;
+      final full = !identical(models, _acknowledgedModels);
+      final accepted = await channel.invokeMethod<Object?>(
+        'state', _buildSnapshot(includeModels: full),
+      );
+      _acknowledgedModels = accepted == true ? models : null;
+      if (!full && accepted == false) _statePending = true;
     } on MissingPluginException {
-      // The pure Dart test runner has no native shell.
+      _acknowledgedModels = null;
     } on PlatformException {
-      // The Activity may be recreating; its next sync receives a full snapshot.
+      _acknowledgedModels = null;
     }
   }
 
@@ -1218,6 +1267,18 @@ class NativeUiBridge extends ChangeNotifier {
       if (command['version'] != 1) throw const FormatException('不支持此界面协议版本');
       final action = command['action'];
       if (action is! String) throw const FormatException('命令缺少操作名称');
+      if (_describedStyle != null && (action == 'navigate.back' || action == 'style.describe.dismiss')) {
+        _describedStyle = null;
+        publish();
+        return {'ok': true};
+      }
+      if (action == 'navigate') _describedStyle = null;
+      if (_privacyPrompt && action == 'navigate.back') {
+        _privacyPrompt = false;
+        publish();
+        return {'ok': true};
+      }
+      if (action == 'navigate') _privacyPrompt = false;
       if (_exportDialog != null && action == 'navigate.back') {
         if (!_exportDialog!.saving) _exportDialog = null;
         publish();
@@ -1267,6 +1328,8 @@ class NativeUiBridge extends ChangeNotifier {
             'sync',
             'navigate.back',
             'template.save',
+            'template.favorite',
+            'style.describe',
             'template.reset',
             'position.align',
             'document.apply',
@@ -1374,19 +1437,21 @@ class NativeUiBridge extends ChangeNotifier {
                 : null,
           );
         case 'style.describe':
-          final style = _style(command['id']);
-          final report = style.document.staruwReport;
-          final messages = (report['diagnostics'] as List? ?? [])
-              .whereType<Map>()
-              .map((d) => d['message'])
-              .join('；');
-          editor.inform('${messages.isEmpty ? '此水印仅保留原包' : messages}。长按可导出原包');
+          _describedStyle = _editingTemplate ?? _style(command['id']);
         case 'template.edit':
           cancelInteraction();
           await _exclusive(
             () => _openTemplate(_style(command['id'])),
             title: '正在打开模板…',
           );
+        case 'template.favorite':
+          final style = _editingTemplate;
+          if (style == null) throw const FormatException('未打开模板');
+          await _updateSettings({}, derive: () {
+            final favorites = List<String>.from(_settings['favoriteStyles'] as List);
+            if (!favorites.remove(style.id)) favorites.insert(0, style.id);
+            return {'favoriteStyles': favorites};
+          });
         case 'template.save':
           final style = _editingTemplate;
           if (style == null) throw const FormatException('未打开模板');
@@ -1404,6 +1469,7 @@ class NativeUiBridge extends ChangeNotifier {
           if (_editingTemplate == null) throw const FormatException('未打开模板');
           editor.apply(_editingTemplate!.document, '恢复出厂设置');
         case 'sync':
+          _acknowledgedModels = null;
           break;
         case 'position.align':
           if (editor.document.xiaomiConfig != null) {
@@ -1491,6 +1557,19 @@ class NativeUiBridge extends ChangeNotifier {
         case 'photo.export':
           cancelInteraction();
           await _requestPhotoExport(_PhotoExportScope.photo);
+        case 'photo.privacy':
+          if (_page != 'editor' || _batchEditor != null || _exportDialog != null) {
+            throw const FormatException('请在单张编辑中保存隐私副本');
+          }
+          cancelInteraction();
+          _privacyPrompt = true;
+        case 'photo.privacy.cancel':
+          _privacyPrompt = false;
+        case 'photo.privacy.save':
+          if (!_privacyPrompt || _page != 'editor' || _batchEditor != null) return {'ok': false};
+          _privacyPrompt = false;
+          await _requestPhotoExport(_PhotoExportScope.privatePhoto,
+              hidePlace: command['hidePlace'] != false);
         case 'export.options':
           cancelInteraction();
           await _requestPhotoExport(
@@ -1502,6 +1581,8 @@ class NativeUiBridge extends ChangeNotifier {
             options: true,
           );
         case 'export.preview':
+        case 'export.preset.save':
+        case 'export.preset.remove':
         case 'export.apply':
         case 'export.confirm':
         case 'export.dismiss':
@@ -1576,7 +1657,9 @@ class NativeUiBridge extends ChangeNotifier {
             _pendingBatchStyle = style;
             break;
           }
+          final startingRevision = editor.revision;
           await _exclusive(() => editor.applyStyle(style), title: '正在准备水印…');
+          if (editor.revision != startingRevision) await _rememberAppliedStyle(style.id);
           if (command['stayOnPage'] != true) {
             _page = destination == 'editor' && !editor.hasPhoto
                 ? 'home'
@@ -1640,6 +1723,11 @@ class NativeUiBridge extends ChangeNotifier {
               await editor.persistStyles();
             }
           }, title: '正在删除水印…');
+          final removed = styles.map((style) => style.id).toSet();
+          await _updateSettings({}, derive: () => {
+            for (final key in ['favoriteStyles', 'recentStyles'])
+              key: (_settings[key] as List).where((id) => !removed.contains(id)).toList(),
+          });
           _cancelWatermarkSelection();
           editor.inform('已删除 ${styles.length} 款自定义水印');
         case 'style.export':
@@ -1889,6 +1977,7 @@ class NativeUiBridge extends ChangeNotifier {
             _session.defaultDesign = batchDesignForPhoto(design);
             _page = 'batch';
             await flushBatch();
+            if (_selected.isNotEmpty) await _rememberAppliedStyle(style.id);
           }
           _pendingBatchStyle = null;
         case 'batch.exportCurrent':
@@ -2436,38 +2525,103 @@ class NativeUiBridge extends ChangeNotifier {
     _total = request.items.length;
     _cancelled = false;
     _batchRunning = true;
+    String? interrupted;
     publish();
     try {
+      try {
+        await flushBatch();
+      } on FileSystemException {
+        interrupted = '无法保存批量任务，请检查存储空间后重试';
+        _cancelled = true;
+        return;
+      }
       for (final item in request.items) {
         final photo = item.photo;
         if (_cancelled || _disposed) break;
         try {
-          _session.results[photo.id] = 'saving';
-          await flushBatch();
+          await _session.recordResult(photoEditor.directory, photo.id, 'saving');
+        } on FileSystemException {
+          // The exporter has not been called: this item is safe to retry.
+          _session.results[photo.id] = '失败';
+          _session.failureReasons[photo.id] = '无法记录导出进度，请检查存储空间后重试';
+          _completed++;
+          _failed++;
+          _cancelled = true;
+          interrupted = _session.failureReasons[photo.id];
+          break;
+        }
+        String? failure;
+        try {
           await editor.export(
             photo: photo,
             style: item.style,
             staticOutput: request.staticOutput,
+            embedOriginal: request.embedOriginal,
             qualityPercent: request.quality,
             sizePercent: request.size,
           );
-          _session.results[photo.id] = '已导出';
-        } catch (_) {
-          _session.results[photo.id] = '失败';
-          _failed++;
+        } catch (error) {
+          failure = _batchFailureReason(error);
         }
         _completed++;
-        await flushBatch();
+        if (failure != null) _failed++;
+        try {
+          await _session.recordResult(
+            photoEditor.directory, photo.id, failure == null ? '已导出' : '失败',
+            reason: failure,
+          );
+        } on FileSystemException {
+          // MediaStore and the private result journal cannot commit atomically.
+          // The flushed start record will trigger explicit review on relaunch.
+          if (failure == null) _session.results[photo.id] = '待核对';
+          _cancelled = true;
+          interrupted = '导出结果未能记录，请核对相册并检查存储空间';
+          break;
+        }
         publish();
       }
     } finally {
       _batchRunning = false;
       final succeeded = _completed - _failed;
-      _message =
+      _message = interrupted ??
           '${_cancelled ? '已停止，' : ''}已保存 $succeeded 张照片${_failed > 0 ? '，$_failed 张失败' : ''}';
       _messageId++;
       publish();
     }
+  }
+
+  static String _batchFailureReason(Object error) {
+    final detail = _errorText(error).toLowerCase();
+    final code = error is PlatformException ? error.code : '';
+    if (detail.contains('enospc') || detail.contains('no space left') ||
+        detail.contains('空间不足') ||
+        error is FileSystemException && error.osError?.errorCode == 28) {
+      return '存储空间不足，请释放空间后重试';
+    }
+    if (code == 'permission' || detail.contains('permission denied') ||
+        detail.contains('permission denial') || detail.contains('eacces')) {
+      return '无法访问照片，请检查照片访问权限后重试';
+    }
+    if (code == 'memory' || detail.contains('内存不足')) {
+      return '可用内存不足，请关闭其他应用后重试';
+    }
+    if (detail.contains('原始照片不存在') || detail.contains('no such file') ||
+        error is FileSystemException && error.osError?.errorCode == 2) {
+      return '缺少照片或水印文件，请重新导入后重试';
+    }
+    if (detail.contains('写入相册') || detail.contains('创建相册文件') ||
+        detail.contains('相册保存未完成')) {
+      return '相册写入失败，请检查存储空间和相册权限后重试';
+    }
+    if (detail.contains('hdr')) return '无法完整保留 HDR 数据，请检查原照片';
+    if (detail.contains('不支持') || detail.contains('unsupported')) {
+      return '当前照片或水印格式不受支持，请检查原照片和水印';
+    }
+    if (detail.contains('解码失败') || detail.contains('无法读取') ||
+        detail.contains('invalid image data')) {
+      return '照片或水印文件读取失败，请检查文件能否打开';
+    }
+    return '导出未完成，请检查照片后重试';
   }
 
   Future<void> _finishParameterIconDeletion() async {
@@ -2508,12 +2662,24 @@ class NativeUiBridge extends ChangeNotifier {
             'staticPhotoExport',
             'exportQualityPercent',
             'exportSizePercent',
+            'exportEmbedOriginal',
+            'exportPresets',
+            'favoriteStyles',
+            'recentStyles',
             'autoRemoveWatermark',
             'replaceDefaultParameterIcon',
             'defaultParameterIcon',
             'defaultParameterIconShape',
           }.contains(key),
         ) ||
+        ['favoriteStyles', 'recentStyles'].any((key) =>
+            patch.containsKey(key) && !(patch[key] is List &&
+            (patch[key] as List).every((id) => id is String && id.isNotEmpty))) ||
+        (patch.containsKey('exportPresets') && !(patch['exportPresets'] is List &&
+            (patch['exportPresets'] as List).every((row) => row is Map &&
+              row['name'] is String && (row['name'] as String).trim().isNotEmpty &&
+              (row['name'] as String).length <= 40 &&
+              _validExportPercent(row['quality']) && _validExportPercent(row['size'])))) ||
         ['exportQualityPercent', 'exportSizePercent'].any(
           (key) => patch.containsKey(key) && !_validExportPercent(patch[key]),
         ) ||
@@ -2535,12 +2701,22 @@ class NativeUiBridge extends ChangeNotifier {
           'xiaomiImageBlur',
           'reduceMotion',
           'staticPhotoExport',
+          'exportEmbedOriginal',
           'autoRemoveWatermark',
           'replaceDefaultParameterIcon',
         ].any((key) => patch.containsKey(key) && patch[key] is! bool)) {
       throw const FormatException('无效界面设置');
     }
     final result = {..._settings, ...patch};
+    final recent = patch['recentStyles'];
+    if (recent is List) {
+      final seen = <String>{};
+      result['recentStyles'] = recent
+          .cast<String>()
+          .where(seen.add)
+          .take(_recentStyleLimit)
+          .toList();
+    }
     if (photoEditor.directory != null &&
         photoEditor.parameterIconLibrary.removed.contains(
           result['defaultParameterIcon'],
@@ -2556,18 +2732,25 @@ class NativeUiBridge extends ChangeNotifier {
     return result;
   }
 
-  Future<void> _updateSettings(Map<String, dynamic> patch) async {
-    _validatedSettings(patch);
-    final exportOnly =
-        patch.isNotEmpty &&
-        patch.keys.every(
-          (key) => key == 'exportQualityPercent' || key == 'exportSizePercent',
-        );
+  Future<void> _rememberAppliedStyle(String id) => _updateSettings(
+    {},
+    derive: () => {'recentStyles': [id, ...(_settings['recentStyles'] as List)]},
+  );
+
+  Future<void> _updateSettings(
+    Map<String, dynamic> values, {
+    Map<String, dynamic> Function()? derive,
+    bool preserveBackup = false,
+  }) async {
     final job = _settingsTail.then((_) async {
+      final patch = derive?.call() ?? values;
       final next = _validatedSettings(patch);
-      final directory = editor.directory;
+      final preferenceOnly = patch.isNotEmpty && patch.keys.every(
+        const {'exportQualityPercent', 'exportSizePercent', 'exportEmbedOriginal', 'exportPresets', 'favoriteStyles', 'recentStyles'}.contains,
+      );
+      final directory = photoEditor.directory;
       if (directory == null && !editor.testMode) throw StateError('应用存储不可用');
-      if (!exportOnly &&
+      if (!preferenceOnly &&
           (next['replaceDefaultParameterIcon'] == true ||
               patch.containsKey('defaultParameterIcon'))) {
         if (directory == null) throw StateError('应用存储不可用');
@@ -2581,19 +2764,19 @@ class NativeUiBridge extends ChangeNotifier {
         final temp = File('${file.path}.tmp');
         final backup = File('${file.path}.bak');
         await temp.writeAsString(jsonEncode(next), flush: true);
-        if (await file.exists()) {
+        if (!preserveBackup && await file.exists()) {
           if (await backup.exists()) await backup.delete();
           await file.rename(backup.path);
         }
         try {
           await temp.rename(file.path);
         } catch (_) {
-          if (await backup.exists()) await backup.rename(file.path);
+          if (!preserveBackup && await backup.exists()) await backup.rename(file.path);
           rethrow;
         }
       }
       _settings = next;
-      if (!exportOnly) {
+      if (!preferenceOnly) {
         await editor.setXiaomiImageBlur(next['xiaomiImageBlur'] == true);
         await editor.setXiaomiGlassWatermark(next['glassWatermark'] == true);
         editor.staticPhotoExport = next['staticPhotoExport'] == true;

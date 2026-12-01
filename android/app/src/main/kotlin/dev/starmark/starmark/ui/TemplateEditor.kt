@@ -62,9 +62,11 @@ internal fun TemplateEditorTopBar(state: Map<*, *>, command: UiCommand) {
                     CameraGlassButton("保存", "template.save", enabled, width = saveWidth, onClick = { command.send("template.save") }) {
                         Text("保存", fontSize = 17.sp, maxLines = 1)
                     }
-                    MorphingMoreMenu(listOf(
+                    MorphingMoreMenu(listOfNotNull(
                         MorphMenuEntry("history.undo", "撤销", MiuixIcons.Undo, history.flag("canUndo"), tag = "history.undo"),
                         MorphMenuEntry("history.redo", "重做", MiuixIcons.Redo, history.flag("canRedo"), tag = "history.redo"),
+                        MorphMenuEntry("template.favorite", if (state.obj("template").flag("favorite")) "取消收藏" else "收藏水印"),
+                        if (state.obj("template").flag("hasDiagnostics")) MorphMenuEntry("style.describe", "兼容性") else null,
                         MorphMenuEntry("template.reset", "恢复默认", MiuixIcons.Refresh, tag = "template.reset"),
                         MorphMenuEntry("navigate.back", "取消编辑", MiuixIcons.Close),
                     ), onAction = { command.send(it) }, enabled = enabled, modifier = Modifier.size(48.dp), tag = "template.actions")
@@ -77,6 +79,29 @@ internal fun TemplateEditorTopBar(state: Map<*, *>, command: UiCommand) {
 }
 
 internal val TemplatePreviewRadius = 10.dp
+
+@Composable
+internal fun TemplateDiagnosticsDialog(report: Map<*, *>, command: UiCommand) {
+    var last by remember { mutableStateOf<Map<*, *>>(emptyMap<Any, Any>()) }
+    if (report.isNotEmpty()) SideEffect { last = report }
+    val data = if (report.isNotEmpty()) report else last
+    val dismiss = { command.send("style.describe.dismiss") }
+    ChromeDialog(report.isNotEmpty(), title = "模板兼容性", onDismissRequest = dismiss) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(data.text("title"), style = MiuixTheme.textStyles.body1)
+                for (item in data.rows("items")) {
+                    Text(item.text("message"), style = MiuixTheme.textStyles.body1)
+                    val detail = listOf(item.text("code"), item.text("capability"), item.text("path")).filter { it.isNotEmpty() }
+                    if (detail.isNotEmpty()) SupportingText(detail.joinToString(" · "))
+                }
+                if (data.flag("preserve")) SupportingText("已保留原包，可在水印库长按此模板导出")
+            }
+            MainButton("完成", "template.diagnostics.close", onClick = dismiss)
+        }
+    }
+}
 
 /** The live Flutter preview stays in its own pane while the settings scroll. */
 @Composable

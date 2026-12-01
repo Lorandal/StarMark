@@ -218,10 +218,15 @@ class MiuixHostLayout(context: Context) : FrameLayout(context) {
         val scale = minOf(1f, 384f / maxOf(texture.width, texture.height))
         val width = (texture.width * scale).roundToInt().coerceIn(1, 384)
         val height = (texture.height * scale).roundToInt().coerceIn(1, 384)
-        return runCatching {
-            texture.getBitmap(width, height)?.let {
-                ChromePhotoFrame(it.asImageBitmap(), bounds, visible, alpha.coerceIn(0f, 1f))
-            }
-        }.getOrNull()
+        android.os.Trace.beginSection("StarMark.capturePhotoForChrome")
+        return try {
+            runCatching {
+                texture.getBitmap(width, height)?.let {
+                    ChromePhotoFrame(it.asImageBitmap(), bounds, visible, alpha.coerceIn(0f, 1f))
+                }
+            }.getOrNull()
+        } finally {
+            android.os.Trace.endSection()
+        }
     }
 }

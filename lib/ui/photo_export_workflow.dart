@@ -2,6 +2,7 @@ part of 'native_ui_bridge.dart';
 
 enum _PhotoExportScope {
   photo,
+  privatePhoto,
   batchPhoto,
   selection,
   failed;
@@ -24,6 +25,7 @@ class _PhotoExportDialog {
     this.options,
     this.quality,
     this.size,
+    this.embedOriginal,
   );
 
   final int id;
@@ -31,7 +33,9 @@ class _PhotoExportDialog {
   final List<_ExportItem> items;
   final bool staticOutput, options;
   int quality, size;
+  bool embedOriginal;
   bool saving = false;
+  int unconfirmedResults = 0;
   final layouts = <CanvasLayout>[];
   final estimates = <PhotoExportBasis>[];
   String? error;
@@ -50,9 +54,11 @@ class _PhotoExportDialog {
     return {
       'id': id,
       'options': options,
+      'unconfirmedResults': unconfirmedResults,
       'batch': scope.isBatch,
       'quality': quality,
       'size': size,
+      'embedOriginal': embedOriginal,
       'saving': saving,
       'dimensions': [
         for (final group in groups.entries)
@@ -68,6 +74,7 @@ class _PhotoExportDialog {
                     qualityPercent: quality,
                     sizePercent: size,
                     staticOutput: staticOutput,
+                    embedOriginal: embedOriginal,
                   )
                   .bytes,
         ),
@@ -80,6 +87,7 @@ extension _PhotoExportWorkflow on NativeUiBridge {
   Future<void> _requestPhotoExport(
     _PhotoExportScope scope, {
     bool options = false,
+    bool hidePlace = true,
   }) async {
     if (_exportDialog != null) return;
     final items = scope.isBatch
@@ -90,7 +98,9 @@ extension _PhotoExportWorkflow on NativeUiBridge {
                   : _selected.contains(p.id))
                 (photo: p, style: _session.histories[p.id]!.current),
           ]
-        : [(photo: editor.asset, style: editor.document)];
+        : [scope == _PhotoExportScope.privatePhoto && hidePlace
+            ? _withoutWatermarkPlace(editor.asset, editor.document)
+            : (photo: editor.asset, style: editor.document)];
     if (items.isEmpty) throw const FormatException('请先选择要导出的照片');
     final request = _PhotoExportDialog(
       ++_exportDialogId,
@@ -100,8 +110,15 @@ extension _PhotoExportWorkflow on NativeUiBridge {
       options,
       _settings['exportQualityPercent'] as int,
       _settings['exportSizePercent'] as int,
+      scope != _PhotoExportScope.privatePhoto && _settings['exportEmbedOriginal'] == true,
     );
-    if (!options && request.quality == 100 && request.size == 100) {
+    request.unconfirmedResults = scope.isBatch
+        ? items.where((item) => _session.results[item.photo.id] == '待核对').length
+        : 0;
+    if (!options &&
+        request.unconfirmedResults == 0 &&
+        request.quality == 100 &&
+        request.size == 100) {
       await _performPhotoExport(request);
       return;
     }
@@ -162,9 +179,39 @@ extension _PhotoExportWorkflow on NativeUiBridge {
       return;
     }
     if (!request.options) return;
+    if (action == 'export.preset.save' || action == 'export.preset.remove') {
+      final rawName = args['name'];
+      final name = rawName is String ? rawName.trim() : '';
+      if (name.isEmpty || name.length > 40) {
+        throw const FormatException('预设名称需要 1–40 个字符');
+      }
+      final save = action == 'export.preset.save';
+      final quality = args['quality'], size = args['size'];
+      if (save &&
+          (!_validExportPercent(quality) || !_validExportPercent(size))) {
+        throw const FormatException('请输入 1–100 的整数');
+      }
+      await _updateSettings(
+        {},
+        derive: () => {
+          'exportPresets': [
+            if (save) {'name': name, 'quality': quality, 'size': size},
+            for (final preset
+                in (_settings['exportPresets'] as List).whereType<Map>())
+              if (preset['name'] != name) preset,
+          ],
+        },
+      );
+      return;
+    }
     final quality = args['quality'], size = args['size'];
     if (!_validExportPercent(quality) || !_validExportPercent(size)) {
       throw const FormatException('请输入 1–100 的整数');
+    }
+    if (args.containsKey('embedOriginal')) {
+      final value = args['embedOriginal'];
+      if (value is! bool) throw const FormatException('无效原片设置');
+      request.embedOriginal = value;
     }
     request.quality = quality as int;
     request.size = size as int;
@@ -175,6 +222,7 @@ extension _PhotoExportWorkflow on NativeUiBridge {
         await _updateSettings({
           'exportQualityPercent': quality,
           'exportSizePercent': size,
+          'exportEmbedOriginal': request.embedOriginal,
         });
         if (identical(_exportDialog, request)) _exportDialog = null;
       } finally {
@@ -194,6 +242,8 @@ extension _PhotoExportWorkflow on NativeUiBridge {
       await source.export(
         photo: item.photo,
         style: item.style,
+        privateCopy: request.scope == _PhotoExportScope.privatePhoto,
+        embedOriginal: request.embedOriginal,
         staticOutput: request.staticOutput,
         qualityPercent: request.quality,
         sizePercent: request.size,
@@ -201,4 +251,19 @@ extension _PhotoExportWorkflow on NativeUiBridge {
       if (request.scope == _PhotoExportScope.photo) await source.saveDraft();
     }, title: null);
   }
+}
+
+_ExportItem _withoutWatermarkPlace(PhotoAsset photo, EditDocument style) {
+  final metadata = photo.metadata.toJson()
+    ..remove('latitude')
+    ..remove('longitude');
+  final safePhoto = PhotoAsset.fromJson({...photo.toJson(), 'metadata': metadata});
+  // Imported scenes may contain handwritten coordinates or rasterized labels.
+  // The prompt explicitly offers to omit their complete overlay.
+  final safeStyle = style.isStaruw
+      ? const EditDocument(enabled: false)
+      : style.copyWith(xiaomiOptions: {
+          ...style.xiaomiOptions, 'showLocation': false, 'locationAddress': '',
+        });
+  return (photo: safePhoto, style: safeStyle);
 }

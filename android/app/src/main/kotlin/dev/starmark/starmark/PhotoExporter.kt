@@ -41,7 +41,14 @@ internal object PhotoExporter {
         val encoded = File.createTempFile("export-cover-", ".jpg", input.parentFile)
         val packed = File.createTempFile("export-complete-", ".jpg", input.parentFile)
         try {
-            val sourceExif = source?.let {
+            val privateCopy = args["privateCopy"] == true
+            if (privateCopy) {
+                val features = PhotoImportPreparation.features(requireNotNull(source))
+                require(features["live"] != true && features["hdr"] != true && features["hdrUncertain"] != true) {
+                    "隐私副本目前仅支持静态 SDR 照片"
+                }
+            }
+            val sourceExif = source?.takeUnless { privateCopy }?.let {
                 require(it.isFile) { "原始照片不存在，无法保留拍摄信息" }
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(it.path, bounds)
@@ -153,18 +160,43 @@ internal object PhotoExporter {
             }
             // AndroidX's JPEG metadata writer does not repair MPF indexes.
             // Insert its new EXIF into the intact HDR cover with checked offsets.
-            if (hdr?.attached == true) PhotoContainers.rewriteExifPreservingAuxiliary(encoded, writeExif)
+            if (privateCopy) {
+                check(hdr?.attached != true) { "隐私副本目前仅支持静态 SDR 照片" }
+                val plain = PhotoContainers.inspect(encoded)
+                check(plain.jpegEnd == encoded.length() && plain.motion == null && plain.reversible == null) {
+                    "无法验证隐私副本"
+                }
+            } else if (hdr?.attached == true) PhotoContainers.rewriteExifPreservingAuxiliary(encoded, writeExif)
             else writeExif(encoded)
-            val packaged = source?.let {
-                PhotoContainers.packagePhoto(encoded, it, packed,
-                    args["documentJson"] as? String ?: "{}", args["preserveMotion"] != false,
-                    if (geometry.hasFrame) { original, motion ->
-                        MotionFrameRenderer.render(context, original, motion, motionFrame, geometry, framedMotion)
-                    } else null)
+            val transformMotion: ((File, MotionInfo) -> File)? = if (geometry.hasFrame) { original, motion ->
+                MotionFrameRenderer.render(context, original, motion, motionFrame, geometry, framedMotion)
+            } else null
+            val preserveMotion = args["preserveMotion"] != false
+            val embedOriginal = args["embedOriginal"] != false
+            var reversible = false
+            var live = false
+            val ready = when {
+                source == null || privateCopy -> encoded
+                embedOriginal -> {
+                    val packageInfo = PhotoContainers.packagePhoto(encoded, source, packed,
+                        args["documentJson"] as? String ?: "{}", preserveMotion, transformMotion).info
+                    live = packageInfo.motion != null
+                    reversible = packageInfo.reversible != null
+                    packed
+                }
+                preserveMotion -> {
+                    val motion = PhotoContainers.inspect(source).motion
+                    if (motion == null) encoded else {
+                        PhotoContainers.appendMotionToCover(encoded, source, packed, transformMotion?.invoke(source, motion))
+                        live = true
+                        packed
+                    }
+                }
+                else -> encoded
             }
-            val ready = if (packaged != null) packed else encoded
             uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, photoExportName(args["sourceName"] as? String, source))
+                put(MediaStore.Images.Media.DISPLAY_NAME, if (privateCopy) "StarMark_share_${System.currentTimeMillis()}.jpg"
+                    else photoExportName(args["sourceName"] as? String, source))
                 put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
                 put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/StarMark")
                 put(MediaStore.Images.Media.IS_PENDING, 1)
@@ -182,7 +214,7 @@ internal object PhotoExporter {
             }, null, null) == 1) { "相册保存未完成" }
             return mapOf("uri" to uri.toString(), "width" to width, "height" to height, "bytes" to bytes,
                 "hdr" to (hdr?.attached == true), "hdrStatus" to hdr?.status,
-                "live" to (packaged?.info?.motion != null), "reversible" to (packaged != null))
+                "live" to live, "reversible" to reversible)
         } catch (error: Throwable) {
             uri?.let { runCatching { resolver.delete(it, null, null) } }
             throw error

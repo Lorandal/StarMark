@@ -73,6 +73,7 @@ class AlbumPickerActivity : ComponentActivity() {
     private var selection by mutableStateOf<List<String>>(emptyList())
     private var bucket by mutableStateOf<String?>(null)
     private var loading by mutableStateOf(true)
+    private var libraryComplete by mutableStateOf(false)
     private var error by mutableStateOf<String?>(null)
     private var permissionInFlight = false
     private var finished = false
@@ -113,7 +114,7 @@ class AlbumPickerActivity : ComponentActivity() {
                 BackHandler { complete(null) }
                 AlbumPickerScreen(
                     photos = photos, selection = selection, bucket = bucket, access = access,
-                    loading = loading, error = error, multiple = multiple, thumbnails = thumbnails,
+                    loading = loading, complete = libraryComplete, error = error, multiple = multiple, thumbnails = thumbnails,
                     onBucket = { bucket = it }, onCancel = { complete(null) }, onRetry = ::refreshLibrary,
                     onMorePhotos = ::requestPhotoAccess,
                     onSelect = { photo ->
@@ -201,13 +202,28 @@ class AlbumPickerActivity : ComponentActivity() {
         queryJob?.cancel()
         val signal = CancellationSignal().also { querySignal = it }
         loading = true
+        libraryComplete = false
         error = null
         photos = emptyList()
         thumbnails.clear()
         queryJob = lifecycleScope.launch {
             try {
-                val available = loadAlbumPhotos(contentResolver, signal)
+                val first = loadAlbumPage(contentResolver, signal, null, 80)
+                photos = first.photos
+                loading = false
+                val available = if (first.next == null) first.photos else withContext(Dispatchers.IO) {
+                    val all = LinkedHashMap<String, AlbumPhoto>()
+                    first.photos.forEach { all[it.uri] = it }
+                    var next = first.next
+                    while (next != null) {
+                        val page = loadAlbumPage(contentResolver, signal, next, 512)
+                        page.photos.forEach { all.putIfAbsent(it.uri, it) }
+                        next = page.next
+                    }
+                    all.values.toList()
+                }
                 photos = available
+                libraryComplete = true
                 selection = availableAlbumSelection(selection, available.mapTo(HashSet()) { it.uri }, multiple)
                 if (bucket != null && available.none { it.bucketId == bucket }) bucket = null
             } catch (cancelled: CancellationException) {
@@ -251,26 +267,55 @@ class AlbumPickerActivity : ComponentActivity() {
 }
 
 internal data class AlbumPhoto(val uri: String, val name: String, val bucketId: String, val bucketName: String)
+internal data class AlbumSortKey(val dateAdded: Long?, val id: Long)
+private data class AlbumPage(val photos: List<AlbumPhoto>, val next: AlbumSortKey?)
 
-private suspend fun loadAlbumPhotos(resolver: ContentResolver, signal: CancellationSignal): List<AlbumPhoto> = withContext(Dispatchers.IO) {
+internal fun albumPageQuery(after: AlbumSortKey?, limit: Int): Bundle {
+    val added = MediaStore.Images.Media.DATE_ADDED
+    val identifier = MediaStore.Images.Media._ID
+    val args = mutableListOf("image/jpeg", "image/png", "image/heic", "image/heif")
+    val condition = when {
+        after == null -> ""
+        after.dateAdded == null -> {
+            args.add(after.id.toString())
+            " AND ($added IS NULL AND $identifier < ?)"
+        }
+        else -> {
+            args.addAll(listOf(after.dateAdded.toString(), after.dateAdded.toString(), after.id.toString()))
+            " AND ($added IS NULL OR $added < ? OR ($added = ? AND $identifier < ?))"
+        }
+    }
+    return Bundle().apply {
+        putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${MediaStore.Images.Media.MIME_TYPE} IN (?, ?, ?, ?) AND ${MediaStore.Images.Media.IS_PENDING} = 0 AND ${MediaStore.Images.Media.IS_TRASHED} = 0$condition")
+        putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, args.toTypedArray())
+        putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, "$added DESC, $identifier DESC")
+        putInt(ContentResolver.QUERY_ARG_LIMIT, limit)
+    }
+}
+
+private suspend fun loadAlbumPage(resolver: ContentResolver, signal: CancellationSignal, after: AlbumSortKey?, limit: Int): AlbumPage = withContext(Dispatchers.IO) {
     val media = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+    val added = MediaStore.Images.Media.DATE_ADDED
     val projection = arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME,
-        MediaStore.Images.Media.BUCKET_ID, MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
-    val result = ArrayList<AlbumPhoto>()
-    resolver.query(media, projection, "${MediaStore.Images.Media.MIME_TYPE} IN (?, ?, ?, ?) AND ${MediaStore.Images.Media.IS_PENDING} = 0 AND ${MediaStore.Images.Media.IS_TRASHED} = 0",
-        arrayOf("image/jpeg", "image/png", "image/heic", "image/heif"), "${MediaStore.Images.Media.DATE_ADDED} DESC, ${MediaStore.Images.Media._ID} DESC", signal)?.use { cursor ->
+        MediaStore.Images.Media.BUCKET_ID, MediaStore.Images.Media.BUCKET_DISPLAY_NAME, added)
+    val query = albumPageQuery(after, limit)
+    val result = ArrayList<AlbumPhoto>(limit)
+    var last: AlbumSortKey? = null
+    resolver.query(media, projection, query, signal)?.use { cursor ->
         val id = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
         val name = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
         val bucketId = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.BUCKET_ID)
         val bucketName = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
-        while (cursor.moveToNext()) {
+        val date = cursor.getColumnIndexOrThrow(added)
+        while (result.size < limit && cursor.moveToNext()) {
             currentCoroutineContext().ensureActive()
+            last = AlbumSortKey(if (cursor.isNull(date)) null else cursor.getLong(date), cursor.getLong(id))
             result.add(AlbumPhoto(ContentUris.withAppendedId(media, cursor.getLong(id)).toString(),
                 cursor.getString(name) ?: "照片", cursor.getString(bucketId) ?: "unknown",
                 cursor.getString(bucketName)?.takeIf { it.isNotBlank() } ?: "其他照片"))
         }
     } ?: error("MediaStore unavailable")
-    result
+    AlbumPage(result, last.takeIf { result.size == limit })
 }
 
 /** Small, bounded previews only; originals remain in MediaStore until importPhoto copies them. */
@@ -293,7 +338,7 @@ internal class AlbumThumbnails(private val resolver: ContentResolver) {
 @Composable
 private fun AlbumPickerScreen(
     photos: List<AlbumPhoto>, selection: List<String>, bucket: String?, access: AlbumAccess,
-    loading: Boolean, error: String?, multiple: Boolean, thumbnails: AlbumThumbnails,
+    loading: Boolean, complete: Boolean, error: String?, multiple: Boolean, thumbnails: AlbumThumbnails,
     onBucket: (String?) -> Unit, onSelect: (AlbumPhoto) -> Unit, onCancel: () -> Unit,
     onRetry: () -> Unit, onMorePhotos: () -> Unit, onImport: () -> Unit,
 ) {
@@ -316,7 +361,7 @@ private fun AlbumPickerScreen(
                 TextButton("选择更多", onMorePhotos, modifier = Modifier.testTag("album.morePhotos"))
             }
         }
-        if (!loading && photos.isNotEmpty()) LazyRow(
+        if (complete && photos.isNotEmpty()) LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.testTag("album.buckets"),
         ) {
@@ -332,6 +377,7 @@ private fun AlbumPickerScreen(
                     Text(error, color = colors.onSurfaceVariantSummary)
                     TextButton("重试", onRetry, modifier = Modifier.testTag("album.retry"))
                 }
+                visible.isEmpty() && !complete -> Unit
                 visible.isEmpty() -> Text("暂无可导入的照片", color = colors.onSurfaceVariantSummary, modifier = Modifier.testTag("album.empty"))
                 else -> LazyVerticalGrid(
                     columns = GridCells.Adaptive(104.dp), contentPadding = PaddingValues(12.dp),
@@ -347,7 +393,9 @@ private fun AlbumPickerScreen(
         Column(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 528.dp).fillMaxWidth()
             .padding(horizontal = 24.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(if (selection.isEmpty()) "导入照片" else "导入 ${selection.size} 张照片", hapticClick(onClick = onImport),
-                enabled = !loading && selection.isNotEmpty(), colors = ButtonDefaults.textButtonColorsPrimary(),
+                enabled = !loading && error == null && selection.isNotEmpty() &&
+                    (complete || selection.all { uri -> photos.any { it.uri == uri } }),
+                colors = ButtonDefaults.textButtonColorsPrimary(),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("album.import"))
         }
     }

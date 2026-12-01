@@ -651,15 +651,21 @@ class EditorController extends ChangeNotifier {
 
     stage('begin');
     try {
-      _factoryCatalog = await FactoryWatermarkCatalog.load();
-      presets = await _factoryCatalog!.loadStyles();
-      stage('factory');
-      _markAssets = await ModelLockupAssets.load();
-      stage('marks');
+      await Future.wait<void>([
+        () async {
+          _factoryCatalog = await FactoryWatermarkCatalog.load();
+          presets = await _factoryCatalog!.loadStyles();
+          stage('factory');
+        }(),
+        () async {
+          _markAssets = await ModelLockupAssets.load();
+          stage('marks');
+        }(),
+        () async { modelCatalog = await loadPresetModels(); }(),
+      ]);
       history = EditHistory(
         presets.firstWhere((s) => s.id == 'factory-standard-8').document,
       );
-      modelCatalog = await loadPresetModels();
       if (!testMode) {
         directory = Directory((await NativeBridge.call<String>('directory'))!);
         // Establish first-install state before catalogs/preferences create files.
@@ -1696,6 +1702,7 @@ class EditorController extends ChangeNotifier {
               .files(id)
         : await watermarkRepository.files(id);
     final packageConfig = jsonDecode(utf8.decode(files['config.json']!)) as Map;
+    final registeredMedia = <String, String>{};
     if (packageConfig['format'] == staruwFormat) {
       final checked = WatermarkPackageCodec.fromFiles(files);
       staruwNeed(
@@ -1703,6 +1710,9 @@ class EditorController extends ChangeNotifier {
         'E_CAPABILITY',
         '未支持的水印不加载渲染资源',
       );
+      for (final row in (packageConfig['staruw']['resources'] as Map).values) {
+        registeredMedia[row['path'] as String] = row['mediaType'] as String;
+      }
     }
     final extensionDocument =
         (packageConfig['starmark'] ?? packageConfig['document']) as Map? ?? {};
@@ -1711,6 +1721,9 @@ class EditorController extends ChangeNotifier {
             as Map? ??
         {};
     final regionPaths = regionBindings.values.toSet();
+    final motionOnly = FactoryWatermarkCatalog.isFactoryId(id)
+        ? XiaomiRenderPlan.unusedMotionAtlases(packageConfig)
+        : const <String>{};
     final originalConfig = jsonEncode(
       Map.of(packageConfig)
         ..remove('starmark')
@@ -1723,11 +1736,20 @@ class EditorController extends ChangeNotifier {
     var pixels = 0;
     try {
       for (final entry in files.entries) {
+        final mediaType = registeredMedia[entry.key];
         if (packageConfig['format'] == staruwFormat &&
-            entry.key.startsWith('source/')) {
+            entry.key.startsWith('source/') && mediaType == null) {
           continue;
         }
-        final extension = entry.key.split('.').last.toLowerCase();
+        final extension = switch (mediaType) {
+          'image/svg+xml' => 'svg',
+          'image/png' => 'png',
+          'image/jpeg' => 'jpeg',
+          'image/webp' => 'webp',
+          'font/ttf' => 'ttf',
+          'font/otf' => 'otf',
+          _ => entry.key.split('.').last.toLowerCase(),
+        };
         if (['ttf', 'otf'].contains(extension)) {
           final hash = sha256.convert(entry.value).toString();
           final alias = 'WatermarkFont_$hash';
@@ -1742,6 +1764,9 @@ class EditorController extends ChangeNotifier {
           if (cap != null) _fontCapHeights[alias] = cap;
           resources.fontHashes[entry.key] = hash;
         } else if (['png', 'webp', 'jpg', 'jpeg'].contains(extension)) {
+          if (motionOnly.contains(entry.key) && !regionPaths.contains(entry.key)) {
+            continue;
+          }
           // Library previews are native UI thumbnails, not editor artwork.
           // Preserve packages that explicitly use the preview as a render input.
           if (entry.key == 'preview.webp' &&
@@ -2547,6 +2572,8 @@ class EditorController extends ChangeNotifier {
     PhotoAsset? photo,
     EditDocument? style,
     bool? staticOutput,
+    bool privateCopy = false,
+    bool embedOriginal = true,
     int qualityPercent = 100,
     int sizePercent = 100,
   }) async {
@@ -2555,7 +2582,7 @@ class EditorController extends ChangeNotifier {
     RangeError.checkValueInInterval(sizePercent, 1, 100, 'sizePercent');
     final a = photo ?? asset, d = _exportDocument(style);
     staruwNeed(!d.staruwPreserved, 'E_CAPABILITY', '保留模式水印不能导出照片');
-    final preserveMotion = !(staticOutput ?? staticPhotoExport);
+    final preserveMotion = !privateCopy && !(staticOutput ?? staticPhotoExport);
     if (directory == null) throw StateError('应用存储不可用');
     final heldResources = {'photo': a.toJson(), 'document': d.toJson()};
     _activeDraftResources.add(heldResources);
@@ -2586,6 +2613,9 @@ class EditorController extends ChangeNotifier {
           features?['hdrUncertain'] == true ||
           (features?['hdr'] == null &&
               (a.hdrUncertain || features?['hdrPossible'] == true));
+      if (privateCopy && (requiresHdr || a.live || features?['live'] == true)) {
+        throw const FormatException('隐私副本目前仅支持静态 SDR 照片');
+      }
       final package = d.packageId.isNotEmpty
           ? await _loadPackage(d.packageId)
           : null;
@@ -2902,7 +2932,9 @@ class EditorController extends ChangeNotifier {
           'hdrMaskPath': ?hdrMask?.path,
           'hdrExpected': requiresHdr,
           'preserveMotion': preserveMotion,
-          'documentJson': jsonEncode(d.toJson()),
+          'embedOriginal': embedOriginal && !privateCopy,
+          if (privateCopy) 'privateCopy': true,
+          if (embedOriginal && !privateCopy) 'documentJson': jsonEncode(d.toJson()),
           'quality': qualityPercent,
           if (motionLayout != null)
             'motionGeometry': [

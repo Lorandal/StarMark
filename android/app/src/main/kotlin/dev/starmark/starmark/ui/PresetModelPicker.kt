@@ -26,6 +26,25 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal fun Map<*, *>.usesPresetModelPicker(panel: String?): Boolean =
     panel == "models" && !obj("staruw").flag("enabled")
 
+internal fun searchPresetModels(models: List<Map<*, *>>, query: String): List<Map<*, *>> {
+    fun normalize(value: String) = value.lowercase(java.util.Locale.ROOT)
+        .replace("红米", "redmi").replace("紅米", "redmi").replace("小米", "xiaomi")
+        .filter { it.isLetterOrDigit() }
+    val term = normalize(query)
+    if (term.isEmpty()) return emptyList()
+    return models.mapNotNull { model ->
+        val names = listOf(normalize(model.text("title"))) +
+            (model["aliases"] as? List<*>).orEmpty().filterIsInstance<String>().map(::normalize)
+        val rank = when {
+            term in names -> 0
+            names.any { it.contains(term) } -> 1
+            normalize(model.text("series")).contains(term) -> 2
+            else -> return@mapNotNull null
+        }
+        rank to model
+    }.sortedBy { it.first }.map { it.second }
+}
+
 @Composable
 internal fun PresetModelPicker(
     state: Map<*, *>, command: UiCommand, close: () -> Unit,
@@ -44,11 +63,13 @@ internal fun PresetModelPicker(
     val showGroups = currentSeries == null && term.isEmpty()
     val visibleModels = remember(models, currentSeries, term) {
         if (term.isEmpty()) currentSeries?.let(groups::get).orEmpty()
-        else models.filter { it.text("title").contains(term, ignoreCase = true) }
+        else searchPresetModels(models, term)
     }
     val list = rememberLazyListState()
     var rootIndex by rememberSaveable { mutableIntStateOf(0) }
     var rootOffset by rememberSaveable { mutableIntStateOf(0) }
+    var beforeSearchIndex by rememberSaveable { mutableIntStateOf(0) }
+    var beforeSearchOffset by rememberSaveable { mutableIntStateOf(0) }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     fun openSeries(next: String?) {
@@ -67,6 +88,15 @@ internal fun PresetModelPicker(
         command.send("model.choose", "id" to id)
         close()
     }
+    fun search(next: String) {
+        if (term.isEmpty() && next.isNotBlank()) {
+            beforeSearchIndex = list.firstVisibleItemIndex
+            beforeSearchOffset = list.firstVisibleItemScrollOffset
+        }
+        query = next
+        if (next.isBlank()) list.requestScrollToItem(beforeSearchIndex, beforeSearchOffset)
+        else list.requestScrollToItem(0)
+    }
     BackHandler(active && currentSeries != null && WindowInsets.ime.getBottom(LocalDensity.current) == 0) { openSeries(null) }
     val radius = if (state.obj("template").flag("active")) 20.dp else 24.dp
     // The heading and search field scroll with the choices, even when the IME leaves only one row.
@@ -81,10 +111,10 @@ internal fun PresetModelPicker(
                 }
             }
             item(key = "search") {
-                ChromeSearchField(query, { query = it }, "搜索型号", "model.search",
+                ChromeSearchField(query, ::search, "搜索型号", "model.search",
                     modifier = Modifier.padding(bottom = 12.dp), enabled = enabled)
             }
-            item(key = "auto") {
+            if (term.isEmpty()) item(key = "auto") {
                 RadioButtonPreference("按照片自动匹配", current.isEmpty(), { choose("") }, enabled = enabled,
                     modifier = Modifier.modelRowSurface(radius, first = true, last = if (showGroups) groups.isEmpty() else visibleModels.isEmpty())
                         .testTag("model.auto"))
@@ -99,7 +129,8 @@ internal fun PresetModelPicker(
                 itemsIndexed(visibleModels, key = { _, model -> "model.${model.text("id")}" }) { index, model ->
                     val id = model.text("id")
                     RadioButtonPreference(model.text("title"), current == id, { choose(id) }, enabled = enabled,
-                        modifier = Modifier.modelRowSurface(radius, last = index == visibleModels.lastIndex).testTag("model.$id"))
+                        modifier = Modifier.modelRowSurface(radius, first = term.isNotEmpty() && index == 0,
+                            last = index == visibleModels.lastIndex).testTag("model.$id"))
                 }
                 if (term.isNotEmpty() && visibleModels.isEmpty()) item(key = "empty") {
                     SupportingText("没有匹配的型号", Modifier.padding(EditorSettingsDefaults.RowPadding))

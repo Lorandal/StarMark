@@ -244,6 +244,8 @@ internal fun StyleCard(style: Map<*, *>, busy: Boolean, command: UiCommand, afte
 internal fun BatchPage(state: Map<*, *>, command: UiCommand, chromeInsets: PaddingValues = PaddingValues()) {
     val batch = state.obj("batch")
     val photos = batch.rows("items")
+    val failures = photos.filter { it.text("result") == "失败" }
+    var showFailures by rememberSaveable { mutableStateOf(false) }
     val running = batch.flag("running")
     val count = batch.integer("selectedCount")
     val completed = batch.integer("completed")
@@ -372,7 +374,19 @@ internal fun BatchPage(state: Map<*, *>, command: UiCommand, chromeInsets: Paddi
                             command.send("export.options")
                         }
                     }
-                    if (photos.any { it.text("result") == "失败" }) TextButton("重试失败照片", hapticClick { command.send("batch.export", "failedOnly" to true) }, enabled = !busy)
+                    if (failures.isNotEmpty()) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            TextButton(if (showFailures) "收起失败详情" else "查看失败详情",
+                                hapticClick { showFailures = !showFailures }, modifier = Modifier.testTag("batch.failureDetails"))
+                            TextButton("重试失败照片", hapticClick { command.send("batch.export", "failedOnly" to true) }, enabled = !busy)
+                        }
+                    }
+                }
+            }
+            if (showFailures) items(failures, key = { "failure.${it.text("id")}" }, span = { GridItemSpan(maxLineSpan) }) { row ->
+                EditorSettingsCard(insideMargin = cardPadding) {
+                    Text(row.text("title"))
+                    SupportingText(row.text("failureReason").ifBlank { "导出未完成，请检查照片后重试" })
                 }
             }
         }

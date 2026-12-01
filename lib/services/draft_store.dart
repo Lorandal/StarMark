@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:watermark_engine/watermark_engine.dart';
 
 import 'photo_asset.dart';
@@ -20,6 +21,7 @@ class DraftStore {
   static final _queues = <String, Future<void>>{};
   final _pending = <Map<String, dynamic>>{};
   final removedIds = <String>{};
+  final _validated = <String, (Digest, Map<String, dynamic>)>{};
   bool sampleAvailable = true;
 
   String get _root => _key(directory.path);
@@ -155,18 +157,30 @@ class DraftStore {
       }
     }
     final found = <Map<String, dynamic>>[];
+    final nextIndex = <String, (Digest, Map<String, dynamic>)>{};
     for (final path in paths) {
       for (final suffix in ['', '.bak']) {
         try {
           final file = File('$path$suffix');
           await _requireSafe(file.path);
           if (!await file.exists()) continue;
-          final row = Map<String, dynamic>.from(
-            jsonDecode(await file.readAsString()) as Map,
-          );
-          _validate(row);
+          final bytes = await file.readAsBytes();
+          final digest = sha256.convert(bytes);
+          final cached = _validated[path];
+          final Map<String, dynamic> row;
+          if (cached != null && cached.$1 == digest) {
+            row = cached.$2;
+          } else {
+            row = jsonDecode(utf8.decode(bytes), reviver: (_, value) {
+              if (value is Map<String, dynamic>) return Map<String, dynamic>.unmodifiable(value);
+              if (value is List) return List<dynamic>.unmodifiable(value);
+              return value;
+            }) as Map<String, dynamic>;
+            _validate(row);
+          }
           if (_key(path) != _key('${_folder.path}/${row['id']}.json')) continue;
           found.add(row);
+          nextIndex[path] = (digest, row);
           break;
         } catch (_) {
           // Keep damaged and unfamiliar documents for recovery; never infer
@@ -174,6 +188,9 @@ class DraftStore {
         }
       }
     }
+    _validated
+      ..clear()
+      ..addAll(nextIndex);
     found.sort((a, b) {
       final order = DateTime.parse(
         b['updated'] as String,

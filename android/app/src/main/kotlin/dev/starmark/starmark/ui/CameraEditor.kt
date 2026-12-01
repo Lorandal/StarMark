@@ -146,6 +146,7 @@ internal fun CameraEditorTopBar(state: Map<*, *>, command: UiCommand, sideHistor
 
 internal fun photoMenuEntries(batch: Boolean) = buildList {
     add(MorphMenuEntry("export.options", "导出设置", ReferenceIcons.Adjust))
+    if (!batch) add(MorphMenuEntry("photo.privacy", "保存隐私副本", MiuixIcons.Image))
     add(if (batch) MorphMenuEntry("batch.exportCurrent", "导出当前照片", MiuixIcons.Image)
         else MorphMenuEntry("photo.import", "更换照片", MiuixIcons.Image))
     add(MorphMenuEntry("history", "编辑历史", MiuixIcons.Undo))

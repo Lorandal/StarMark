@@ -26,6 +26,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.starmark.starmark.ui.g2.Slider
+import dev.starmark.starmark.ui.g2.SwitchPreference
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -56,27 +57,32 @@ internal fun PhotoExportDialog(sheet: Map<*, *>, command: UiCommand) {
         key(id) {
             val initialQuality = data.integer("quality", 100)
             val initialSize = data.integer("size", 100)
+            val initialEmbedOriginal = data.flag("embedOriginal", true)
             var qualityText by rememberSaveable { mutableStateOf(initialQuality.toString()) }
             var sizeText by rememberSaveable { mutableStateOf(initialSize.toString()) }
+            var embedOriginal by rememberSaveable { mutableStateOf(initialEmbedOriginal) }
             val quality = qualityText.toIntOrNull()?.takeIf { it in 1..100 }
             val size = sizeText.toIntOrNull()?.takeIf { it in 1..100 }
             val currentCommand by rememberUpdatedState(command)
             LaunchedEffect(id, showing, options) {
                 if (showing && options) {
                     // The text and thumb follow the finger immediately. Coalesce bridge estimates.
-                    var sent = initialQuality to initialSize
-                    snapshotFlow { qualityText.toIntOrNull() to sizeText.toIntOrNull() }.conflate().collect { pair ->
-                        val (q, s) = pair
-                        if (q != null && s != null && q in 1..100 && s in 1..100 && pair != sent) {
-                            currentCommand.send("export.preview", "id" to id, "quality" to q, "size" to s)
-                            sent = q to s
-                            delay(85)
+                    var sent = Triple(initialQuality, initialSize, initialEmbedOriginal)
+                    snapshotFlow { Triple(qualityText.toIntOrNull(), sizeText.toIntOrNull(), embedOriginal) }
+                        .conflate().collect { draft ->
+                            val (q, s, original) = draft
+                            if (q != null && s != null && q in 1..100 && s in 1..100 && draft != sent) {
+                                currentCommand.send("export.preview", "id" to id, "quality" to q, "size" to s,
+                                    "embedOriginal" to original)
+                                sent = Triple(q, s, original)
+                                delay(85)
+                            }
                         }
-                    }
                 }
             }
             val sizes = data.rows("dimensions")
-            val dimensions = sizes.map { row ->
+            var showAllSizes by rememberSaveable { mutableStateOf(false) }
+            val dimensions = (if (sizes.size > 3 && !showAllSizes) sizes.take(2) else sizes).map { row ->
                 val pixels = "${row.integer("width")}×${row.integer("height")}px"
                 if (sizes.size > 1) "$pixels（${row.integer("count")} 张）" else pixels
             }
@@ -85,9 +91,14 @@ internal fun PhotoExportDialog(sheet: Map<*, *>, command: UiCommand) {
                 Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (options) {
+                        ExportPresets(data, quality, size, enabled, command) { q, s ->
+                            qualityText = q.toString()
+                            sizeText = s.toString()
+                        }
                         ExportPercentControl("清晰度", "export.quality", qualityText, { qualityText = it }, enabled)
                         ExportPercentControl("尺寸大小", "export.size", sizeText, { sizeText = it }, enabled)
-                        val previewCurrent = quality == data.integer("quality") && size == data.integer("size")
+                        val previewCurrent = quality == initialQuality && size == initialSize &&
+                            embedOriginal == initialEmbedOriginal
                         val bytes = data.longNumber("bytes", -1)
                         val message = when {
                             quality == null || size == null -> "请输入 1–100 的整数"
@@ -102,9 +113,18 @@ internal fun PhotoExportDialog(sheet: Map<*, *>, command: UiCommand) {
                             }
                         }
                         SupportingText(message, Modifier.testTag("export.estimate"))
+                        SwitchPreference(checked = embedOriginal, onCheckedChange = { embedOriginal = it },
+                            title = "嵌入可恢复原片", enabled = enabled,
+                            summary = if (embedOriginal) null else "关闭后，无法从导出的照片还原原片",
+                            modifier = Modifier.testTag("export.embedOriginal"),
+                            insideMargin = PaddingValues(vertical = 4.dp))
                     } else {
                         val lines = buildList {
-                            add(if (data.flag("batch")) "所有图片尺寸和清晰度均已修改：" else "图片尺寸和清晰度已修改：")
+                            val uncertain = data.integer("unconfirmedResults")
+                            if (uncertain > 0)
+                                add("有 $uncertain 张照片上次的保存结果待核对。请先查看系统相册，确认后将再次导出。")
+                            if (initialQuality != 100 || initialSize != 100)
+                                add(if (data.flag("batch")) "所有图片尺寸和清晰度均已修改：" else "图片尺寸和清晰度已修改：")
                             add("清晰度：$initialQuality%")
                             add(if (dimensions.isEmpty()) data.text("error", "正在计算尺寸…")
                                 else "尺寸：" + dimensions.joinToString("\n"))
@@ -112,18 +132,61 @@ internal fun PhotoExportDialog(sheet: Map<*, *>, command: UiCommand) {
                         Text(lines.joinToString("\n"), style = MiuixTheme.textStyles.body1,
                             modifier = Modifier.fillMaxWidth().testTag("export.confirm.details"))
                     }
+                    if (sizes.size > 3) TextButton(
+                        if (showAllSizes) "收起尺寸" else "查看全部 ${sizes.size} 种尺寸",
+                        hapticClick { showAllSizes = !showAllSizes }, Modifier.testTag("export.dimensions.expand"))
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(EditorSettingsDefaults.GroupSpacing)) {
                     TextButton("取消", hapticClick { dismiss() }, Modifier.weight(1f).testTag("export.cancel"), enabled = enabled)
                     TextButton("确认", hapticClick {
                         keyboard?.hide()
-                        if (options) command.send("export.apply", "id" to id, "quality" to quality, "size" to size)
+                        if (options) command.send("export.apply", "id" to id, "quality" to quality, "size" to size,
+                            "embedOriginal" to embedOriginal)
                         else command.send("export.confirm", "id" to id)
                     }, Modifier.weight(1f).testTag(if (options) "export.apply" else "export.confirm"),
                         enabled = enabled && (if (options) quality != null && size != null else sizes.isNotEmpty()),
                         colors = ButtonDefaults.textButtonColorsPrimary())
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ExportPresets(data: Map<*, *>, quality: Int?, size: Int?, enabled: Boolean, command: UiCommand,
+                          select: (Int, Int) -> Unit) {
+    val presets = data.rows("presets")
+    val names = presets.map { it.text("name") }
+    val selected = presets.indexOfFirst { it.integer("quality") == quality && it.integer("size") == size }
+    var edit by rememberSaveable { mutableStateOf(false) }
+    var name by rememberSaveable { mutableStateOf("") }
+    val id = data.integer("id")
+    ChromeDropdownPreference(names + (if (presets.isEmpty()) "保存为预设…" else "管理预设…"), selected, "导出预设",
+        enabled = enabled, modifier = Modifier.testTag("export.presets")) { index ->
+        val preset = presets.getOrNull(index)
+        if (preset == null) {
+            name = names.getOrNull(selected).orEmpty()
+            edit = true
+        } else {
+            select(preset.integer("quality"), preset.integer("size"))
+            edit = false
+        }
+    }
+    if (edit) {
+        top.yukonga.miuix.kmp.basic.TextField(name, { name = it.take(40) },
+            label = "预设名称", singleLine = true, colors = glassTextFieldColors(),
+            modifier = Modifier.fillMaxWidth().testTag("export.preset.name"))
+        val existing = name.trim() in names
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (existing) TextButton("删除预设", hapticClick {
+                command.send("export.preset.remove", "id" to id, "name" to name.trim())
+                edit = false
+            }, Modifier.weight(1f).testTag("export.preset.remove"), enabled = enabled)
+            TextButton(if (existing) "覆盖预设" else "保存预设", hapticClick {
+                command.send("export.preset.save", "id" to id, "name" to name.trim(), "quality" to quality, "size" to size)
+                edit = false
+            }, Modifier.weight(1f).testTag("export.preset.save"),
+                enabled = enabled && name.isNotBlank() && quality != null && size != null)
         }
     }
 }

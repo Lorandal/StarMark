@@ -109,9 +109,9 @@ private fun FoldGalleryBody(state: Map<*, *>, command: UiCommand, dialog: (Strin
     val ready = state.flag("ready")
     val editable = state.editable()
     val rows = styleRows(state)
-    val groups = remember(rows) { rows.groupBy { it.text("category", "custom") } }
+    val groups = remember(rows, state.obj("settings")) { watermarkGroups(rows, state.obj("settings"), true) }
     var groupKey by rememberSaveable(photoId) { mutableStateOf<String?>(null) }
-    val active = groupKey?.takeIf { groups.containsKey(it) } ?: groups.keys.firstOrNull()
+    val active = groupKey?.takeIf { groups.containsKey(it) } ?: rows.firstOrNull()?.text("category", "custom")
     val pageStore = rememberSaveableStateHolder()
     val categoryScroll = rememberLazyListState()
     // Gallery positions are measured from the physical left edge in both reading directions.
@@ -129,7 +129,8 @@ private fun FoldGalleryBody(state: Map<*, *>, command: UiCommand, dialog: (Strin
         val undoBoxTop = redoBoxTop - HistoryButtonSpacing - 48.dp
         val categoriesTop = faceTop + 44.dp + categoryGap
         val categoriesBottom = undoBoxTop + 2.dp - categoryGap
-        val stripWidth = 64.dp
+        val stripWidth = minOf(64.dp * deviceDensity.fontScale.coerceIn(1f, 2f),
+            (maxWidth - axis) * 2f)
         val stripLeft = axis - stripWidth / 2
         val photoLeft = x * 123
         val photoWidth = x * 1198
@@ -290,12 +291,13 @@ private fun GalleryCategoryStrip(groups: Map<String, List<Map<*, *>>>, active: S
     }) {
         LazyColumn(state = scroll, contentPadding = PaddingValues(vertical = edge), modifier = Modifier.fillMaxSize()) {
             items(groups.keys.toList(), key = { it }) { id ->
-                val title = groups.getValue(id).first().text("categoryTitle", id).removeSuffix("水印").ifBlank { "自定义" }
+                val title = watermarkGroupTitle(id, groups.getValue(id).first()).removeSuffix("水印").ifBlank { "自定义" }
                 val selected = id == active
-                Box(Modifier.fillMaxWidth().height(44.dp).clickable(role = Role.Tab,
+                Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.Tab,
                     onClick = hapticClick(HapticFeedbackType.SegmentTick, feedbackEnabled = !selected) { select(id) })
                     .semantics { this.selected = selected }.testTag("editor.category.$id"), contentAlignment = Alignment.Center) {
-                    Text(title, maxLines = 1, fontSize = 14.sp, fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                    Text(title, textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 14.sp,
+                        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
                         color = if (selected) ink else ink.copy(alpha = .55f), modifier = Modifier.graphicsLayer {
                             val info = scroll.layoutInfo
                             val item = info.visibleItemsInfo.firstOrNull { it.key == id }

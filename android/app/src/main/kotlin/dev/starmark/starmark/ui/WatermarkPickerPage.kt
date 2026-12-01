@@ -46,6 +46,25 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal fun styleRows(state: Map<*, *>): List<Map<*, *>> = (state["styles"] as? List<*>)?.filterIsInstance<Map<*, *>>() ?: emptyList()
 
+internal fun watermarkGroups(rows: List<Map<*, *>>, settings: Map<*, *>, includeShortcuts: Boolean): Map<String, List<Map<*, *>>> {
+    val groups = linkedMapOf<String, List<Map<*, *>>>()
+    if (includeShortcuts) {
+        val byId = rows.associateBy { it.text("id") }
+        for (key in listOf("favoriteStyles", "recentStyles")) {
+            val group = (settings[key] as? List<*>).orEmpty().filterIsInstance<String>().mapNotNull(byId::get)
+            if (group.isNotEmpty()) groups[key] = group
+        }
+    }
+    groups.putAll(rows.groupBy { it.text("category", "custom") })
+    return groups
+}
+
+internal fun watermarkGroupTitle(key: String, first: Map<*, *>): String = when (key) {
+    "favoriteStyles" -> "收藏"
+    "recentStyles" -> "最近使用"
+    else -> first.text("categoryTitle", "自定义水印")
+}
+
 /** Geometry of the editor's compact 5:4 preview, including its selection ring. */
 internal object EditorStripDefaults {
     val ImageHeight = 56.dp
@@ -66,6 +85,7 @@ internal fun WatermarkPickerPage(state: Map<*, *>, command: UiCommand, chromeIns
     val rows = styleRows(state)
     val standalone = editSelectedInPhoto == null
     val selecting = standalone && state.obj("watermarkSelection").flag("active")
+    val groups = remember(rows, state.obj("settings"), selecting) { watermarkGroups(rows, state.obj("settings"), !selecting) }
     val rowPadding = if (standalone) PaddingValues(0.dp)
         else PaddingValues.Absolute(left = 18.dp, right = maxOf(18.dp, galleryRightInset))
     val rowModifier = if (standalone) Modifier.padding(horizontal = EditorSettingsDefaults.PageInset) else Modifier
@@ -81,12 +101,12 @@ internal fun WatermarkPickerPage(state: Map<*, *>, command: UiCommand, chromeIns
                     enabled = state.editable() && !selecting, modifier = Modifier.testTag("watermarks.enabled"))
             }
         }
-        rows.groupBy { it.text("category", "custom") }.forEach { (category, group) ->
+        groups.forEach { (category, group) ->
             item(key = "group.$category") {
                 val initialIndex = if (standalone && enabled && !selecting) group.indexOfFirst { it.flag("selected") }.coerceAtLeast(0) else 0
                 val scrollState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
                 Column(verticalArrangement = Arrangement.spacedBy(if (standalone) 8.dp else 12.dp)) {
-                    Text(group.first().text("categoryTitle", "自定义水印"), style = titleStyle,
+                    Text(watermarkGroupTitle(category, group.first()), style = titleStyle,
                         modifier = Modifier.padding(horizontal = 28.dp).semantics { heading() })
                     LazyRow(state = scrollState, contentPadding = rowPadding,
                         horizontalArrangement = Arrangement.spacedBy(if (standalone) 0.dp else 16.dp),
@@ -100,6 +120,7 @@ internal fun WatermarkPickerPage(state: Map<*, *>, command: UiCommand, chromeIns
                                     176.dp, MiuixTheme.colorScheme.primary, state.editable(), height = previewHeight,
                                     modifier = Modifier.semantics { collectionItemInfo = CollectionItemInfo(0, 1, index, 1) },
                                     library = true, selecting = selecting,
+                                    tileId = if (category == row.text("category", "custom")) row.text("id") else "$category.${row.text("id")}",
                                     onLongClick = if (standalone) ({ command.send("watermark.selection.begin", "id" to row.text("id")) }) else null) {
                                     if (selecting) command.send("watermark.selection.toggle", "id" to row.text("id"))
                                     else if (row.flag("preserve")) command.send("style.describe", "id" to row.text("id"))
@@ -119,7 +140,7 @@ internal fun WatermarkPickerPage(state: Map<*, *>, command: UiCommand, chromeIns
 }
 
 @Composable
-internal fun WatermarkTile(row: Map<*, *>, selected: Boolean, edge: Dp, accent: Color, enabled: Boolean, height: Dp = edge, modifier: Modifier = Modifier, library: Boolean = false, selecting: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+internal fun WatermarkTile(row: Map<*, *>, selected: Boolean, edge: Dp, accent: Color, enabled: Boolean, height: Dp = edge, modifier: Modifier = Modifier, library: Boolean = false, selecting: Boolean = false, tileId: String = row.text("id"), onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val strip = height == EditorStripDefaults.FrameHeight
     val image = if (strip) row.text("stripImage", row.text("image")) else row.text("image")
     val inset = if (library) 8.dp else EditorStripDefaults.Inset
@@ -143,7 +164,7 @@ internal fun WatermarkTile(row: Map<*, *>, selected: Boolean, edge: Dp, accent: 
                 onClick = hapticClick(if (selecting) toggleHaptic(selected) else if (library && selected) HapticFeedbackType.ContextClick else HapticFeedbackType.SegmentTick,
                     feedbackEnabled = library || !selected, onClick = onClick))
             .semantics { this.selected = selected }
-            .testTag("watermark.${row.text("id")}"),
+            .testTag("watermark.$tileId"),
     ) {
         // Fit the actual bitmap inside the available constraints first; the same
         // inset then defines every edge of the ring, even on a short editor pane.
@@ -151,7 +172,7 @@ internal fun WatermarkTile(row: Map<*, *>, selected: Boolean, edge: Dp, accent: 
             onAspectRatio = { if (it.isFinite() && it > 0f) aspect = it })
         if (selecting) Box(Modifier.matchParentSize()) {
             Checkbox(if (selected) ToggleableState.On else ToggleableState.Off, onClick = onClick, enabled = enabled,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp).testTag("watermark.checked.${row.text("id")}"))
+                modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp).testTag("watermark.checked.$tileId"))
         } else if (libraryIndicator) {
             val strength = animateFloatAsState(if (selected) 1f else 0f,
                 animationSpec = if (LocalStarMarkEffects.current.reduceMotion) snap()
@@ -161,7 +182,7 @@ internal fun WatermarkTile(row: Map<*, *>, selected: Boolean, edge: Dp, accent: 
             if (selected || visible) Box(Modifier.matchParentSize().graphicsLayer { alpha = strength.value }
                 .border(4.dp, accent, shape)) {
                 if (!row.flag("preserve")) LibraryEditIcon(Modifier.align(Alignment.Center).size(28.dp)
-                    .then(if (selected) Modifier.testTag("watermarks.edit.${row.text("id")}") else Modifier))
+                    .then(if (selected) Modifier.testTag("watermarks.edit.$tileId") else Modifier))
             }
         } else if (selected) Box(Modifier.matchParentSize()) {
             WatermarkConfigBadge(Modifier.align(Alignment.TopEnd).padding(8.dp).size(EditorStripDefaults.Badge))

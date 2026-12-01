@@ -47,6 +47,53 @@ class XiaomiRenderResources {
 /// A measured native layout. Coordinates always use the original photo pixels,
 /// independently of the decoded preview's resolution.
 class XiaomiRenderPlan {
+  /// OEM motion atlases have independent still artwork. Keep any atlas that a
+  /// still image, background, or user-selectable binding could also reference.
+  static Set<String> unusedMotionAtlases(Map config) {
+    final definitions = (config['wmRes'] as Map?)?['dynamic_images'];
+    if (definitions is! List) return {};
+    final candidates = <String>{
+      for (final row in definitions.whereType<Map>())
+        if (RegExp(
+          r'^@img=dynamic_[A-Za-z0-9_]+\.webp$',
+        ).hasMatch('${row['path']}'))
+          (row['path'] as String).substring(5),
+    };
+    if (candidates.isEmpty) return candidates;
+    void check(dynamic value, [String key = '']) {
+      if (value is Map) {
+        for (final entry in value.entries) {
+          if (entry.key != 'dynamic_images' && entry.key != 'dynamic_path') {
+            check(entry.value, entry.key.toString());
+          }
+        }
+      } else if (value is List) {
+        for (final child in value) {
+          check(child, key);
+        }
+      } else if (value is String) {
+        candidates.removeWhere(value.contains);
+        if (key != 'path' || value.isEmpty) return;
+        final path =
+            RegExp(r'(?:^|;)path=([^;]+)').firstMatch(value)?.group(1) ?? value;
+        if (path == r'${logo}') return;
+        if (path.contains('@') ||
+            path.contains(r'$') ||
+            path == 'custom_icon' ||
+            path == 'icon_signature') {
+          candidates.clear();
+          return;
+        }
+        candidates.removeWhere(
+          (file) => file == '$path.webp' || file.startsWith('${path}_'),
+        );
+      }
+    }
+
+    check(config);
+    return candidates;
+  }
+
   final CanvasLayout layout;
   final Map<String, String> resolvedTexts;
   final Map<String, Rect> nodeBounds;

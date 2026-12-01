@@ -116,9 +116,11 @@ class StaruwRenderResources {
     }
   }
 
-  String family(String fontId) =>
-      families[resources[fonts[fontId]['resourceId']]['path']] ??
-      (throw const StaruwException('E_RESOURCE', '包内字库未加载'));
+  String family(String fontId) {
+    final path = resources[fonts[fontId]['resourceId']]['path'] as String;
+    return families[path] ??
+        (throw StaruwException('E_RESOURCE', '包内字库未加载', path));
+  }
   StaruwFontFile font(String id) => fontFiles[fonts[id]['resourceId']]!;
   List<ui.FontVariation> variations(String id, [Map? axes]) => [
     for (final e in (axes ?? fonts[id]['axes'] as Map).entries)
