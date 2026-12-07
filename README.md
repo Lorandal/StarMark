@@ -2,12 +2,12 @@
 
 StarMark 是一款以本地处理为主的 Android 照片水印工具，支持拍摄参数、预设型号、文字与图片签名，以及自定义水印模板。
 
-当前版本：**Beta.0.9.0.62_252794C**。最低支持 Android 13。正式版尚未发布。
+当前版本：**Beta.0.9.0.63_C53EEE2**。最低支持 Android 13。正式版尚未发布。
 
 ## 下载与安装
 
-- [GitHub 下载](https://github.com/Lorandal/StarMark/releases/tag/Beta.0.9.0.62_252794C)
-- [GitLab 下载](https://gitlab.com/Lorandal/StarMark/-/releases/Beta.0.9.0.62_252794C)
+- [GitHub 下载](https://github.com/Lorandal/StarMark/releases/tag/Beta.0.9.0.63_C53EEE2)
+- [GitLab 下载](https://gitlab.com/Lorandal/StarMark/-/releases/Beta.0.9.0.63_C53EEE2)
 
 大多数手机选择 `arm64-v8a.apk`，其他设备按架构选择。下载后可使用同名 `.sha256` 文件或 `SHA256SUMS.txt` 核对文件完整性。
 
@@ -15,7 +15,7 @@ Beta 与正式版使用 `com.realize.starmark`，后续同签名升级可保留�
 
 ## 功能
 
-- 内置 75 款、11 类水印，支持编辑时实时预览、导入外部模板与 StarUW 模板包。水印库可收藏模板，也可从最近使用的 8 款中选择。
+- 内置 77 款、12 类水印，支持编辑时实时预览、导入外部模板与 StarUW 模板包。水印库可收藏模板，也可从最近使用的 8 款中选择。
 - 提供按系列浏览的 149 款预设型号，支持按中文品牌、系列和别名搜索。水印可使用文字签名、图片签名和自定义参数图标。
 - 支持最多 20 条草稿、撤销重做和逐模板记忆。批量编辑可逐张调整水印，查看导出失败原因并重试。
 - 单张和批量导出都可按 1–100% 调节清晰度和尺寸，并保存为预设。默认嵌入可恢复原片，关闭后可减小文件，成片无法再还原原片。HDR 和 Live 的保留取决于原文件、导出设置及设备能力。

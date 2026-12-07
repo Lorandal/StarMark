@@ -1,0 +1,34 @@
+{
+  "version": 1.0,
+  "metadata": {
+    "name": "@wm_2026_leica_christmas_new_year_152",
+    "id": "152",
+    "description": "2026_leica_christmas_new_year_152",
+    "reminder_not_support_mode": [
+      "front",
+      "multi",
+      "raw",
+      "200m",
+      "doc",
+      "pano",
+      "mimoji",
+      "instant"
+    ],
+    "show_in_menu": true,
+    "limitation": {
+      "device_type": [
+        "leica"
+      ]
+    },
+    "priority": 1,
+    "exclude_cases": [
+      "front",
+      "multi",
+      "cosmetic",
+      "doc",
+      "pano",
+      "mimoji",
+      "200m"
+    ]
+  }
+}
