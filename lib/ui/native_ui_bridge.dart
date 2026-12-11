@@ -9,10 +9,12 @@ import '../services/staruw/controls.dart';
 import '../editor/editor_controller.dart';
 import '../editor/region_replacements.dart';
 import '../editor/metadata_overrides.dart';
+import '../editor/staruw_native_adapter.dart';
 import '../editor/xiaomi_capabilities.dart';
 import '../editor/xiaomi_renderer.dart';
 import '../services/photo_asset.dart';
 import '../services/template_archive.dart';
+import '../services/watermark_bundle_import.dart';
 import '../services/builtin_emblems.dart';
 import '../services/region_assets.dart';
 import '../editor/global_parameter_icon.dart';
@@ -22,6 +24,7 @@ import '../services/batch_photo_session.dart';
 import '../services/reversible_edit.dart';
 
 part 'photo_export_workflow.dart';
+part 'incoming_share.dart';
 
 /// The native shell owns presentation; this bridge owns editor commands/state.
 class NativeUiBridge extends ChangeNotifier {
@@ -203,6 +206,9 @@ class NativeUiBridge extends ChangeNotifier {
   String? _lastEditorMessage, _settingsDirectory;
   int _messageId = 0, _completed = 0, _total = 0, _failed = 0;
   bool _attached = false, _disposed = false, _operationBusy = false;
+  bool _shareReady = false, _sharePending = false, _shareDraining = false;
+  bool _applyingShare = false;
+  _ShareChoice? _shareChoice;
   bool _statePending = false, _stateScheduled = false, _stateSending = false;
   bool _batchRunning = false, _cancelled = false;
   _PhotoExportDialog? _exportDialog;
@@ -244,6 +250,12 @@ class NativeUiBridge extends ChangeNotifier {
 
   Map<String, dynamic> _buildSnapshot({required bool includeModels}) {
     final doc = editor.effectiveDocument();
+    final nativeStaruw =
+        doc.isStaruw && !doc.isStaruwScene && doc.xiaomiConfig != null;
+    final quick = nativeStaruw ? StaruwNativeAdapter.metadataToggles(doc) : null;
+    final metadata = nativeStaruw
+        ? StaruwNativeAdapter.photo(doc, editor.asset).metadata
+        : editor.asset.metadata;
     final serialized = doc.toJson();
     final selectedDesign = doc.packageId.isEmpty ? jsonEncode(serialized) : null;
     final document = _copy(Map.of(serialized)
@@ -253,8 +265,12 @@ class NativeUiBridge extends ChangeNotifier {
       ..remove('staruwReport'));
     if (doc.xiaomiConfig != null) {
       document['xiaomiOptions'] = effectiveMetadataOptions(
-        editor.asset.metadata,
-        doc.xiaomiOptions,
+        metadata,
+        {
+          ...doc.xiaomiOptions,
+          if (quick != null)
+            for (final entry in quick.entries) entry.key: entry.value.value,
+        },
       );
     }
     final layout = editor.layout;
@@ -271,6 +287,7 @@ class NativeUiBridge extends ChangeNotifier {
       },
       'version': 1,
       'page': _page,
+      'shareImport': _shareChoice?.toJson(),
       'returnPage': _templateEditor != null
           ? _templateReturnPage
           : _page == 'watermarks'
@@ -401,7 +418,7 @@ class NativeUiBridge extends ChangeNotifier {
       },
       if (includeModels) 'models': [for (final model in editor.modelCatalog) _copy(model)],
       if (!includeModels) 'reuseModels': true,
-      'native': {..._nativeState(doc), ...editor.alignmentState},
+      'native': {..._nativeState(doc, quick, metadata), ...editor.alignmentState},
       'regions': {
         ...regionSupport(doc),
         'marks': builtinEmblems,
@@ -548,7 +565,11 @@ class NativeUiBridge extends ChangeNotifier {
     'layout_left_tennis': '左侧网球',
   };
 
-  Map<String, dynamic> _nativeState(EditDocument doc) {
+  Map<String, dynamic> _nativeState(
+    EditDocument doc,
+    Map<String, ({String id, bool value})>? quick,
+    PhotoMetadata metadata,
+  ) {
     final config = doc.xiaomiConfig;
     if (config == null) {
       return {
@@ -601,7 +622,11 @@ class NativeUiBridge extends ChangeNotifier {
               )
               .toList()
         : <Map<String, dynamic>>[];
-    final location = _locationControl(config, options);
+    final location = _locationControl(
+      config,
+      quick == null ? options : StaruwNativeAdapter.project(doc).xiaomiOptions,
+      hasCoordinates: metadata.formatCoordinates().isNotEmpty,
+    );
     final parameterFields = {
       for (final entry in photoParameterValues(editor.asset.metadata).entries)
         entry.key: capabilities.canEditParameters || entry.value.isEmpty,
@@ -616,8 +641,11 @@ class NativeUiBridge extends ChangeNotifier {
       'supportsModelToggle': capabilities.canToggleModel,
       'supportsParametersToggle': capabilities.canToggleParameters,
       'supportsBrandToggle': capabilities.canToggleBrand,
-      'supportsTime': capabilities.canToggleTime,
-      'supportsLocation': capabilities.canToggleLocation,
+      'supportsTime':
+          quick?.containsKey('showTime') ?? capabilities.canToggleTime,
+      'supportsLocation':
+          quick?.containsKey('showLocation') ?? capabilities.canToggleLocation,
+      if (quick != null) 'timeAvailable': hasCaptureTime(metadata),
       ...location,
       'supportsScale': capabilities.supportsScale,
       'scale': capabilities.normalizeDocument(doc).scale,
@@ -839,8 +867,9 @@ class NativeUiBridge extends ChangeNotifier {
   /// An unresolved address falls back to the photo's real GPS coordinates.
   Map<String, dynamic> _locationControl(
     Map<String, dynamic> config,
-    Map<String, dynamic> options,
-  ) {
+    Map<String, dynamic> options, {
+    required bool hasCoordinates,
+  }) {
     var coordinates = false, address = false;
     void visit(dynamic value, bool optionalLocation) {
       if (value is List) {
@@ -867,7 +896,7 @@ class NativeUiBridge extends ChangeNotifier {
 
     visit(XiaomiRenderPlan.selectedLayouts(config, options), false);
     coordinates |= address;
-    final available = coordinates && _hasPhotoCoordinates;
+    final available = coordinates && hasCoordinates;
     return {
       'locationKind': coordinates ? 'coordinates' : 'address',
       'locationAvailable': available,
@@ -935,6 +964,10 @@ class NativeUiBridge extends ChangeNotifier {
     if (_attached || _disposed) return;
     _attached = true;
     channel.setMethodCallHandler((call) async {
+      if (call.method == 'share.available') {
+        checkIncomingShares();
+        return null;
+      }
       if (call.method == 'canvas.presentation') {
         final values = call.arguments as Map;
         final color = (values['background'] as int).toUnsigned(32);
@@ -971,6 +1004,12 @@ class NativeUiBridge extends ChangeNotifier {
   }
 
   Future<void> initialize() async {
+    await _loadUiSettings();
+    _shareReady = true;
+    checkIncomingShares();
+  }
+
+  Future<void> _loadUiSettings() async {
     final directory = editor.directory;
     if (directory == null || directory.path == _settingsDirectory) return;
     _settingsDirectory = directory.path;
@@ -1070,6 +1109,7 @@ class NativeUiBridge extends ChangeNotifier {
 
   void publish() {
     if (_disposed) return;
+    _scheduleShares();
     notifyListeners();
     if (!_attached) return;
     _statePending = true;
@@ -1267,6 +1307,14 @@ class NativeUiBridge extends ChangeNotifier {
       if (command['version'] != 1) throw const FormatException('不支持此界面协议版本');
       final action = command['action'];
       if (action is! String) throw const FormatException('命令缺少操作名称');
+      if (action == 'share.choose' || action == 'share.cancel' ||
+          (action == 'navigate.back' && _shareChoice != null)) {
+        return _answerShare(action, command);
+      }
+      if (_applyingShare &&
+          (action == 'navigate' || action == 'navigate.back' || action == 'settings.update')) {
+        return _failure('请等待分享导入完成');
+      }
       if (_describedStyle != null && (action == 'navigate.back' || action == 'style.describe.dismiss')) {
         _describedStyle = null;
         publish();
@@ -1391,16 +1439,7 @@ class NativeUiBridge extends ChangeNotifier {
           await _exclusive(() async {
             final picked = await NativeBridge.call<Map>('pickRegionImage');
             if (picked == null || _disposed) return;
-            if (picked['bytes'] is! Uint8List) {
-              throw const FormatException('图片无法读取');
-            }
-            await _finishParameterIconDeletion();
-            final asset = await photoEditor.parameterIconLibrary.importBytes(
-              picked['bytes'] as Uint8List,
-              picked['title'] as String? ?? '自定义图标',
-            );
-            await _loadParameterIcons();
-            await _updateSettings({'defaultParameterIcon': asset});
+            await _importParameterIcon(picked, select: true);
           }, title: '正在导入图标…');
         case 'staruw.set':
         case 'staruw.clear':
@@ -1546,13 +1585,7 @@ class NativeUiBridge extends ChangeNotifier {
           await _photoImport(() async {
             final photos = await editor.pick();
             if (photos.isEmpty) return;
-            if (_page == 'editor') {
-              await editor.finishPhotoEditing();
-            } else {
-              await editor.saveDraft();
-            }
-            await editor.setAsset(photos.first);
-            _page = 'editor';
+            await _openImportedPhoto(photos.first);
           });
         case 'photo.export':
           cancelInteraction();
@@ -1790,7 +1823,37 @@ class NativeUiBridge extends ChangeNotifier {
         case 'styles.refresh':
           await _exclusive(editor.persistStyles, title: '正在刷新水印…');
         case 'document.apply':
-          final document = _patchedDocument(_map(command['patch']));
+          final patch = _map(command['patch']);
+          if (editor.document.isStaruw &&
+              patch.length == 1 &&
+              patch['xiaomiOptions'] is Map) {
+            final options = _map(patch['xiaomiOptions']);
+            if (options.length == 1 &&
+                const {'showTime', 'showLocation'}.contains(options.keys.single)) {
+              final key = options.keys.single;
+              final toggle = StaruwNativeAdapter.metadataToggles(
+                editor.document,
+              )[key];
+              staruwNeed(toggle != null, 'E_BINDING', '此模板未声明对应的显示开关');
+              final metadata = StaruwNativeAdapter.photo(
+                editor.document,
+                editor.asset,
+              ).metadata;
+              if (key == 'showTime' && !hasCaptureTime(metadata)) {
+                throw const FormatException('照片没有拍摄时间');
+              }
+              if (key == 'showLocation' && metadata.formatCoordinates().isEmpty) {
+                throw const FormatException('照片没有经纬度');
+              }
+              cancelInteraction();
+              await _exclusive(
+                () => editor.setStaruwControl(toggle!.id, options[key]),
+                title: null,
+              );
+              break;
+            }
+          }
+          final document = _patchedDocument(patch);
           await _exclusive(() async {
             await editor.validateTextEdits(document);
             cancelInteraction();
@@ -1885,23 +1948,7 @@ class NativeUiBridge extends ChangeNotifier {
         case 'batch.add':
           await _photoImport(() async {
             final photos = await editor.pick(multiple: true);
-            for (final photo in photos) {
-              if (!_session.histories.containsKey(photo.id)) {
-                _session.defaultDesign ??= batchDesignForPhoto(
-                  photoEditor.document,
-                );
-                _session.histories[photo.id] = EditHistory(
-                  restoreKnownEdit(
-                        photo.restoredDocument,
-                        photoEditor.allStyles,
-                      ) ??
-                      _session.defaultDesign!,
-                );
-                _batch.add(photo);
-              }
-              _selected.add(photo.id);
-            }
-            if (photos.isNotEmpty) await flushBatch();
+            await _addImportedBatch(photos);
           });
         case 'batch.edit':
           if (_page != 'batch' && (_page != 'editor' || _batchEditor == null)) {
@@ -2792,6 +2839,8 @@ class NativeUiBridge extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _shareChoice?.answer.complete(null);
+    _shareChoice = null;
     _cancelled = _batchRunning;
     editor.removeListener(_editorChanged);
     _templateEditor?.dispose();

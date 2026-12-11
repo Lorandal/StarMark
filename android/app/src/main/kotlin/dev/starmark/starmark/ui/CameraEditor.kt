@@ -499,7 +499,7 @@ internal fun CameraWatermarkQuickControls(state: Map<*, *>, command: UiCommand, 
     val metadata = state.obj("photo").obj("metadata")
     val supportsTime = native.flag("enabled") && native.flag("supportsTime")
     val supportsLocation = native.flag("enabled") && native.flag("supportsLocation")
-    val hasTime = metadata.text("dateTime").isNotBlank()
+    val hasTime = native.flag("timeAvailable", metadata.text("dateTime").isNotBlank())
     val locationTitle = locationLabel ?: if (native.text("locationKind") == "address") "地址" else "经纬度"
     val hasLocation = native.flag("locationAvailable")
     val locationReason = native.text("locationUnavailableReason").takeIf { it.isNotEmpty() }

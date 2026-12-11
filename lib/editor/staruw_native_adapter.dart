@@ -10,6 +10,62 @@ import 'region_replacements.dart';
 /// source bytes nor the active OEM projection in a shared package are rewritten.
 class StaruwNativeAdapter {
   static final _cache = Expando<EditDocument>();
+
+  /// Camera shortcuts can change a dedicated visibility control in the active
+  /// layout. A shared toggle or two independent switches have no single value.
+  static Map<String, ({String id, bool value})> metadataToggles(
+    EditDocument doc,
+  ) {
+    if (!doc.isStaruw || doc.isStaruwScene || doc.staruwPreserved) return {};
+    final controls = StaruwControls(doc), projected = project(doc);
+    final config = projected.xiaomiConfig!, options = projected.xiaomiOptions;
+    final layout =
+        '/layout_group/${options['layoutGroup']}/${staruwPointerToken(options['layout'] as String)}/';
+    final bindings = {
+      for (final binding in controls.u['xiaomi']['bindings'] as List)
+        binding['id']: binding,
+    };
+    final values = controls.allValues;
+    final found = <String, ({String id, bool value})>{}, ambiguous = <String>{};
+    bool hiddenByAncestor(String pointer) {
+      // The target's own disabled state is reversible.
+      while (pointer.contains('/childViews/')) {
+        pointer = pointer.substring(0, pointer.lastIndexOf('/childViews/'));
+        if (staruwPointer(config, pointer)['enable'] == false) return true;
+      }
+      return false;
+    }
+
+    for (final control in controls.active) {
+      final targets = control['targets'] as List, id = control['id'] as String;
+      if (control['type'] != 'toggle' ||
+          control['scope'] != 'template' ||
+          targets.length != 1) {
+        continue;
+      }
+      final target = targets.single as Map;
+      if (target['kind'] != 'xiaomiBinding' || target['property'] != 'visible') {
+        continue;
+      }
+      final binding = bindings[target['id']],
+          pointer = binding['sourcePointer'] as String;
+      if (!pointer.startsWith(layout) || hiddenByAncestor(pointer)) continue;
+      final node = staruwPointer(config, pointer) as Map;
+      final text = '${node['text'] ?? ''}';
+      final option = switch (node['setting_optional_type']) {
+        'type_time' => 'showTime',
+        'type_location' => 'showLocation',
+        _ when text.startsWith('@time=') => 'showTime',
+        _ when text.startsWith('@location=') => 'showLocation',
+        _ => null,
+      };
+      if (option == null) continue;
+      if (found.containsKey(option)) ambiguous.add(option);
+      found[option] = (id: id, value: values[id] as bool);
+    }
+    return found..removeWhere((key, _) => ambiguous.contains(key));
+  }
+
   static EditDocument project(EditDocument document) {
     if (!document.isStaruw ||
         document.isStaruwScene ||

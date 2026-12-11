@@ -84,6 +84,7 @@ fun StarMarkShell(
                 PrivacyCopyDialog(state.flag("privacyPrompt"), state.flag("privacyCustomScene"), onCommand)
                 TemplateDiagnosticsDialog(state.obj("templateDiagnostics"), onCommand)
                 ImportWorkflow(state.obj("import"), onCommand)
+                SharedImportDialog(state.obj("shareImport"), onCommand)
                 val operation = state.obj("operation")
                 DeferredOperationProgress(operation.flag("active") && !state.obj("export").flag("active") && !state.obj("import").flag("active"),
                     operation.integer("id"), "operation.progress", operation.text("title", "正在处理…"), "请稍候…")
@@ -327,7 +328,11 @@ private fun ShellContent(state: Map<*, *>, command: UiCommand, onCanvasBounds: (
                                 }
                                 "styles" -> Box(Modifier.fillMaxSize().testTag("screen.styles")) { WatermarkPickerPage(state, guarded, routeInsets) }
                                 "watermarks" -> WatermarkPickerPage(state, guarded, routeInsets)
-                                "batch" -> BatchPage(state, guarded, routeInsets)
+                                // This subtree is the header's source. Its own controls must
+                                // only sample independent layers below them.
+                                "batch" -> CompositionLocalProvider(LocalChromeBackdrop provides null) {
+                                    BatchPage(state, guarded, routeInsets)
+                                }
                                 "settings" -> SettingsPage(state, guarded, pageInsets)
                                 "experiments" -> ExperimentalSettingsPage(state, guarded, routeInsets)
                                 "components" -> ComponentCatalog(pageInsets)

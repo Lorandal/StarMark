@@ -1252,12 +1252,12 @@ class EditorController extends ChangeNotifier {
     }
   }
 
-  Future<void> importRegionImage(String region) async {
+  Future<void> importRegionImage(String region, {Map? sharedFile}) async {
     if (directory == null || regionSupport(document)[region] != true) {
       throw const FormatException('Unsupported region');
     }
     final baseRevision = revision;
-    final picked = await NativeBridge.call<Map>('pickRegionImage');
+    final picked = sharedFile ?? await NativeBridge.call<Map>('pickRegionImage');
     if (picked == null || _disposed || baseRevision != revision) return;
     final bytes = picked['bytes'];
     if (bytes is! Uint8List) throw const FormatException('Invalid image');
@@ -1534,7 +1534,7 @@ class EditorController extends ChangeNotifier {
     }
   }
 
-  Future<void> importStaruwImage(String controlId) async {
+  Future<void> importStaruwImage(String controlId, {Map? sharedFile}) async {
     final controls = StaruwControls(document);
     final control = controls.controls
         .where((c) => c['id'] == controlId)
@@ -1547,7 +1547,7 @@ class EditorController extends ChangeNotifier {
       '此控件不允许导入图片',
     );
     final before = revision,
-        picked = await NativeBridge.call<Map>('pickRegionImage');
+        picked = sharedFile ?? await NativeBridge.call<Map>('pickRegionImage');
     if (picked == null || _disposed || before != revision) return;
     final input = picked['bytes'];
     staruwNeed(input is Uint8List, 'E_RESOURCE', '图片无法读取');
@@ -1606,7 +1606,7 @@ class EditorController extends ChangeNotifier {
     }
   }
 
-  Future<void> importStaruwFont(String controlId) async {
+  Future<void> importStaruwFont(String controlId, {Map? sharedFile}) async {
     final controls = StaruwControls(document),
         control = controls.controls
             .where((c) => c['id'] == controlId)
@@ -1618,7 +1618,7 @@ class EditorController extends ChangeNotifier {
       'E_BINDING',
       '此控件不允许导入签名字体',
     );
-    final before = revision, picked = await NativeBridge.call<Map>('pickFont');
+    final before = revision, picked = sharedFile ?? await NativeBridge.call<Map>('pickFont');
     if (picked == null || _disposed || before != revision) return;
     final bytes = picked['bytes'];
     staruwNeed(bytes is Uint8List, 'E_RESOURCE', '字库无法读取');
@@ -1663,10 +1663,10 @@ class EditorController extends ChangeNotifier {
     if (!_disposed && before == revision) apply(candidate, '导入签名字体');
   }
 
-  Future<void> importFont() async {
+  Future<void> importFont({Map? sharedFile, bool select = true}) async {
     if (directory == null) throw const FormatException('导入字库存储不可用');
     final baseRevision = revision;
-    final picked = await NativeBridge.call<Map>('pickFont');
+    final picked = sharedFile ?? await NativeBridge.call<Map>('pickFont');
     if (picked == null || _disposed || baseRevision != revision) {
       return;
     }
@@ -1691,7 +1691,7 @@ class EditorController extends ChangeNotifier {
     final cap = fontCapHeight(bytes);
     if (cap != null) _fontCapHeights[alias] = cap;
     _fontFamilies['${font['id']}:$hash'] = alias;
-    apply(_selectedFont(FontRef.fromJson(font)), '导入字体');
+    if (select) apply(_selectedFont(FontRef.fromJson(font)), '导入字体');
   }
 
   Future<_PackageResources> _loadPackage(

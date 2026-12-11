@@ -74,6 +74,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private val executor = Executors.newSingleThreadExecutor()
+    private val incomingShares by lazy { IncomingShares(this) }
     private val pickedZipCopies = mutableSetOf<String>()
     private var pendingPicker: MethodChannel.Result? = null
     private var pickerKind = "photo"
@@ -149,6 +150,26 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
         host.installShell(nativeShell)
+        if (savedInstanceState != null) {
+            incomingShares.restore(savedInstanceState)
+            if (incomingShares.first != null) uiChannel?.invokeMethod("share.available", null)
+        } else if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            receiveShare(intent)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receiveShare(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        incomingShares.save(outState)
+    }
+
+    private fun receiveShare(intent: Intent) {
+        if (incomingShares.receive(intent)) uiChannel?.invokeMethod("share.available", null)
     }
 
     override fun onPostResume() {
@@ -235,6 +256,23 @@ class MainActivity : FlutterFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger,"dev.starmark/native").setMethodCallHandler { call,result ->
             val args = call.arguments as? Map<*,*> ?: emptyMap<Any,Any>()
             when(call.method) {
+                "share.next" -> {
+                    val batch = incomingShares.first
+                    if (batch == null) result.success(null) else background(result) { incomingShares.describe(batch) }
+                }
+                "share.read" -> {
+                    val batch = incomingShares.first
+                    background(result) {
+                        val use = args["as"] as? String ?: error("缺少导入用途")
+                        val file = incomingShares.attachment(batch, args["id"] as? String, args["index"] as? Int, use)
+                        when (use) {
+                            "photo" -> importPhoto(file.uri, args["autoRemoveWatermark"] == true)
+                            "zip" -> readPickedZip(file.uri)
+                            else -> readPickedResource(file.uri, file.title, useProviderTitle = false)
+                        }
+                    }
+                }
+                "share.finish" -> result.success(incomingShares.finish(args["id"] as? String))
                 "directory" -> result.success(baseDir.absolutePath)
                 "app.updateInfo" -> background(result) { installedAppUpdateInfo(this) }
                 "app.openUpdate" -> {
@@ -344,40 +382,58 @@ class MainActivity : FlutterFragmentActivity() {
         background(result){
             if(kind=="font" || kind=="region") {
                 val uri=uris.firstOrNull()?:error("无法读取资源文件")
-                var title=if(kind=="region") "导入图片" else "导入字体"
-                contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE),null,null,null)?.use { cursor ->
-                    if(cursor.moveToFirst()) {
-                        val nameIndex=cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        if(nameIndex>=0)title=cursor.getString(nameIndex)?:title
-                        val sizeIndex=cursor.getColumnIndex(OpenableColumns.SIZE)
-                        if(sizeIndex>=0&&!cursor.isNull(sizeIndex))require(cursor.getLong(sizeIndex)<=32L*1024*1024){"资源超过 32 MiB"}
-                    }
-                }
-                val bytes=java.io.ByteArrayOutputStream().use { output ->
-                    contentResolver.openInputStream(uri)?.use { input ->
-                        val buffer=ByteArray(8192);var total=0
-                        while(true){val read=input.read(buffer);if(read<0)break;total+=read;require(total<=32*1024*1024){"资源超过 32 MiB"};output.write(buffer,0,read)}
-                    }?:error("无法读取资源文件")
-                    output.toByteArray()
-                }
-                // Do not persist access to the provider: Dart validates and
-                // privately copies the resource before publishing selection.
-                mapOf("title" to title,"bytes" to bytes)
+                readPickedResource(uri, if (kind == "region") "导入图片" else "导入字体")
             } else if(kind=="zip") {
-                val file=File(baseDir,"import-${UUID.randomUUID()}.zip")
-                val uri=uris.first()
-                val declaredSize=contentResolver.query(uri,arrayOf(OpenableColumns.SIZE),null,null,null)?.use { cursor ->
-                    if(cursor.moveToFirst()) {
-                        val column=cursor.getColumnIndex(OpenableColumns.SIZE)
-                        if(column>=0 && !cursor.isNull(column))cursor.getLong(column) else null
-                    } else null
-                }
-                try { contentResolver.openInputStream(uri)?.use { input ->
-                    copyWatermarkZip(input, { file.outputStream() }, declaredSize, { android.os.StatFs(baseDir.path).availableBytes })
-                }?:error("无法读取样式包")
-                pickedZipCopies.add(file.absolutePath)
-                file.absolutePath } catch(e:Exception){file.delete();throw e}
+                readPickedZip(uris.first())
             } else uris.take(30).map { uri -> importPhoto(uri, removeWatermark) }
+        }
+    }
+
+    private fun readPickedResource(uri: android.net.Uri, defaultTitle: String, useProviderTitle: Boolean = true): Map<String, Any> {
+        var title = defaultTitle
+        val maxBytes = 32 * 1024 * 1024
+        val metadata = runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                if (!cursor.moveToFirst()) return@use null
+                val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (useProviderTitle && nameIndex >= 0) title = cursor.getString(nameIndex) ?: title
+                val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) cursor.getLong(sizeIndex) else null
+            }
+        }.getOrNull()
+        require(metadata == null || metadata <= maxBytes) { "资源超过 32 MiB" }
+        val bytes = contentResolver.openInputStream(uri)?.use { input ->
+            java.io.ByteArrayOutputStream().use { output ->
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    require(output.size() + count <= maxBytes) { "资源超过 32 MiB" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+        } ?: error("无法读取资源文件")
+        return mapOf("title" to title, "bytes" to bytes)
+    }
+
+    private fun readPickedZip(uri: android.net.Uri): String {
+        val file = File(baseDir, "import-${UUID.randomUUID()}.zip")
+        val declaredSize = runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                val column = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (cursor.moveToFirst() && column >= 0 && !cursor.isNull(column)) cursor.getLong(column) else null
+            }
+        }.getOrNull()
+        try {
+            contentResolver.openInputStream(uri)?.use { input ->
+                copyWatermarkZip(input, { file.outputStream() }, declaredSize, { android.os.StatFs(baseDir.path).availableBytes })
+            } ?: error("无法读取样式包")
+            pickedZipCopies.add(file.absolutePath)
+            return file.absolutePath
+        } catch (e: Exception) {
+            file.delete()
+            throw e
         }
     }
     private fun importPhoto(uri:android.net.Uri, autoRemove: Boolean = false):Map<String,Any?> {

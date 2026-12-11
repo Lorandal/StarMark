@@ -69,6 +69,7 @@ class _StarMarkAppState extends State<StarMarkApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) bridge.checkIncomingShares();
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused) {
       _gestureStart = null;

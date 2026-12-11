@@ -241,11 +241,26 @@ class TemplateArchive {
     if (editor.directory == null) throw StateError('存储不可用');
     final path = await NativeBridge.call<String>('pickZip');
     if (path == null) return null;
-    final file = File(path);
+    return importPickedFile(
+      path,
+      onProgress: onProgress,
+      isCancelled: isCancelled,
+    );
+  }
+
+  Future<WatermarkImportResult> importPickedFile(
+    String path, {
+    void Function(WatermarkImportProgress)? onProgress,
+    bool Function()? isCancelled,
+  }) async {
     try {
-      final result = await WatermarkBundleImporter(
-        editor.watermarkRepository,
-      ).importFile(file, onProgress: onProgress, isCancelled: isCancelled);
+      if (editor.directory == null) throw StateError('存储不可用');
+      final result = await WatermarkBundleImporter(editor.watermarkRepository)
+          .importFile(
+            File(path),
+            onProgress: onProgress,
+            isCancelled: isCancelled,
+          );
       await editor.persistStyles();
       editor.inform(
         '${result.cancelled ? '已停止，' : ''}已导入 ${result.installed} 款，跳过 ${result.skipped} 款，冲突 ${result.conflicts} 款，失败 ${result.failed} 款',

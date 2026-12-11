@@ -65,6 +65,8 @@ import top.yukonga.miuix.kmp.icon.extended.ChevronForward
 import top.yukonga.miuix.kmp.icon.extended.Delete
 import top.yukonga.miuix.kmp.icon.extended.SelectAll
 import top.yukonga.miuix.kmp.preference.*
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import dev.starmark.starmark.BuildConfig
 import dev.starmark.starmark.xiaomi.XiaomiFilterBlur
@@ -370,8 +372,16 @@ internal fun BatchPage(state: Map<*, *>, command: UiCommand, chromeInsets: Paddi
                         horizontalArrangement = Arrangement.spacedBy(EditorSettingsDefaults.GroupSpacing)) {
                         MainButton("按各自水印导出所选 $count 张", "batch.export", !busy && count > 0,
                             Modifier.weight(1f).heightIn(min = EditorSettingsDefaults.TouchTarget), glassMaterial = true) { command.send("batch.export") }
-                        CameraCircle("导出设置", "batch.export.options", MiuixIcons.More, count > 0, !busy) {
-                            command.send("export.options")
+                        val effects = LocalStarMarkEffects.current
+                        val cardBackdrop = if (effects.glass && !effects.systemGlass) rememberLayerBackdrop() else null
+                        Box {
+                            if (cardBackdrop != null) Box(Modifier.matchParentSize().layerBackdrop(cardBackdrop)
+                                .background(glassNestedFill(MiuixTheme.colorScheme.surfaceContainer)))
+                            CompositionLocalProvider(LocalChromeBackdrop provides cardBackdrop) {
+                                CameraCircle("导出设置", "batch.export.options", MiuixIcons.More, count > 0, !busy) {
+                                    command.send("export.options")
+                                }
+                            }
                         }
                     }
                     if (failures.isNotEmpty()) {

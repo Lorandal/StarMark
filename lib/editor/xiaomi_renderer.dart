@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:watermark_engine/watermark_engine.dart';
@@ -856,6 +857,14 @@ class _Builder {
   late final Map<String, dynamic>? background =
       XiaomiRenderPlan.selectedBackground(config, options);
   late final double dp = math.min(photo.width, photo.height) / 1080;
+  late final double? _bitmapDp = switch (config['metadata']) {
+    {'id': final String id, 'name': final String name}
+        when (id == '152' || id == '153') &&
+            name == '@wm_2026_leica_christmas_new_year_$id' =>
+      _asFloat32(dp),
+    _ => null,
+  };
+  late final _floatBuffer = Float32List(1);
   final Map<String, int> _nodeIds = {};
   Rect materialBounds = Rect.zero, photoBounds = Rect.zero;
   Matrix4 materialTransform = Matrix4.identity();
@@ -1283,20 +1292,29 @@ class _Builder {
           options,
         ).canEditParameters,
       );
-      final parts = template.split(RegExp(r'\s{2,}'));
-      return parts
-          .where(
-            (p) => !RegExp(
-              r'@\{([^}]+)\}',
-            ).allMatches(p).any((m) => values[m.group(1)]?.isEmpty ?? true),
-          )
-          .map(
-            (p) => p.replaceAllMapped(
-              RegExp(r'@\{([^}]+)\}'),
-              (m) => values[m.group(1)] ?? '',
-            ),
-          )
-          .join('  ');
+      final token = RegExp(r'@\{([^}]+)\}');
+      final result = StringBuffer();
+      var separator = '', start = 0;
+      void appendField(String field) {
+        if (field.isEmpty ||
+            token.allMatches(field).any(
+              (m) => values[m.group(1)]?.isEmpty ?? true,
+            )) {
+          return;
+        }
+        if (result.isNotEmpty) result.write(separator);
+        result.write(field.replaceAllMapped(token, (m) => values[m.group(1)]!));
+      }
+
+      // The authored whitespace contributes to the measured width of the
+      // EXIF run. Lose only the separators orphaned by missing photo fields.
+      for (final gap in RegExp(r'\s{2,}').allMatches(template)) {
+        appendField(template.substring(start, gap.start));
+        separator = gap.group(0)!;
+        start = gap.end;
+      }
+      appendField(template.substring(start));
+      return result.toString();
     }
     if (input.startsWith('@custom=') || input.startsWith('@greeting=')) {
       if (document.caption.isNotEmpty) return document.caption;
@@ -1625,14 +1643,35 @@ class _Builder {
     return p;
   }
 
-  double? dimension(dynamic value, Size available, bool horizontal) {
+  double _asFloat32(double value) {
+    _floatBuffer[0] = value;
+    return _floatBuffer[0];
+  }
+
+  double _fixedDp(double value, {bool margin = false}) {
+    final scale = _bitmapDp;
+    if (scale == null) return value * dp;
+    // CloudJson measures each fixed slot before summing the row or column.
+    // It stores margins as floats and casts the signed product towards zero.
+    final pixels = margin
+        ? _asFloat32(_asFloat32(value) * scale)
+        : value * scale;
+    return pixels.truncateToDouble();
+  }
+
+  double? dimension(
+    dynamic value,
+    Size available,
+    bool horizontal, {
+    bool margin = false,
+  }) {
     if (value == null || value == 'wrap_content') return null;
     final s = '$value';
     if (s.startsWith('match_parent')) {
       return math.max(
         0,
         (horizontal ? available.width : available.height) -
-            _number(s.substring(12).replaceAll('dp', '')) * dp,
+            _fixedDp(_number(s.substring(12).replaceAll('dp', ''))),
       );
     }
     if (s.endsWith('%w')) {
@@ -1641,9 +1680,13 @@ class _Builder {
     if (s.endsWith('%h')) {
       return _number(s.substring(0, s.length - 2)) * photo.height / 100;
     }
-    if (s.endsWith('dp')) return _number(s.substring(0, s.length - 2)) * dp;
+    if (s.endsWith('dp')) {
+      return _fixedDp(_number(s.substring(0, s.length - 2)), margin: margin);
+    }
     final number = double.tryParse(s);
-    if (number != null && number.isFinite) return number * dp;
+    if (number != null && number.isFinite) {
+      return _fixedDp(number, margin: margin);
+    }
     throw FormatException('Unsupported Xiaomi dimension: $s');
   }
 
@@ -1652,6 +1695,7 @@ class _Builder {
         n.json[horizontal ? 'margin_left' : 'margin_top'],
         Size.zero,
         horizontal,
+        margin: true,
       ) ??
       0;
 
@@ -1674,7 +1718,11 @@ class _Builder {
               .split('|')
               .contains('right'));
 
-  void measure(_Node n, Size available) {
+  void measure(
+    _Node n,
+    Size available, {
+    ({_Node node, double width})? childLimit,
+  }) {
     if (!n.visible) {
       n.size = Size.zero;
       n.unrotated = Size.zero;
@@ -1802,7 +1850,10 @@ class _Builder {
           : c.size.height;
       var rowWidth = 0.0, overlayWidth = 0.0;
       for (final c in n.children) {
-        measure(c, limits);
+        final childSpace = childLimit != null && c == childLimit.node
+            ? Size(childLimit.width, limits.height)
+            : limits;
+        measure(c, childSpace);
         if (!c.visible) continue;
         final w = childWidth(c) + math.max(0, margin(c, true));
         final h = childHeight(c) + math.max(0, margin(c, false));
@@ -1895,6 +1946,58 @@ class _Builder {
         measure(c, n.unrotated);
       }
     }
+    fitModelBesideMetadata(n);
+  }
+
+  void fitModelBesideMetadata(_Node frame) {
+    // The Christmas footer puts its two rows in an overlay with independent
+    // anchors. Keep the Leica mark and the metadata at their authored positions.
+    if (frame.orientation != 'none' ||
+        frame.json['layout_width'] != 'match_parent' ||
+        frame.children.length != 2) {
+      return;
+    }
+    final left = frame.children.first, right = frame.children.last;
+    bool anchoredRow(_Node row, String side) {
+      final gravity = '${row.json['layout_gravity'] ?? row.json['gravity']}'
+          .split('|');
+      return row.visible &&
+          row.degree == 0 &&
+          row.orientation == 'horizontal' &&
+          row.json['layout_width'] == 'wrap_content' &&
+          gravity.contains(side) &&
+          gravity.contains('center_vertical');
+    }
+
+    if (!anchoredRow(left, 'left') ||
+        !anchoredRow(right, 'right') ||
+        right.size.width == 0 ||
+        left.children.length != 2 ||
+        margin(left, false) != margin(right, false) ||
+        !isParameterEmblem(left.children.first.json) ||
+        !isModelRun(left.children.last.json) ||
+        !right.children.any((c) => '${c.json['text']}'.startsWith('@exif=')) ||
+        !right.children.any(
+          (c) => '${c.json['text']}'.startsWith('@location='),
+        )) {
+      return;
+    }
+
+    final room =
+        frame.unrotated.width -
+        right.size.width +
+        margin(right, true) -
+        margin(left, true);
+    if (left.size.width <= room) return;
+    final model = left.children.last;
+    final fixedWidth = left.size.width - model.size.width;
+    // Preserve the same gutter as a constrained horizontal metadata row.
+    final modelWidth = math.max(1.0, room - fixedWidth - 16 * dp);
+    measure(
+      left,
+      frame.unrotated,
+      childLimit: (node: model, width: modelWidth),
+    );
   }
 
   double align(String gravity, bool horizontal, double room) {

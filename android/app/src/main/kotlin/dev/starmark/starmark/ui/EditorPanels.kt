@@ -433,7 +433,7 @@ internal fun PositionPanel(
             }
             if (native.flag("supportsTime")) SwitchPreference(options.flag("showTime", true), {
                 command.patch("时间显示", "xiaomiOptions" to mapOf("showTime" to it))
-            }, "时间", enabled = state.editable(), insideMargin = EditorSettingsDefaults.RowPadding, modifier = Modifier.testTag("position.showTime"))
+            }, "时间", enabled = state.editable() && native.flag("timeAvailable", true), insideMargin = EditorSettingsDefaults.RowPadding, modifier = Modifier.testTag("position.showTime"))
         }
         val controls = if (isNative) emptyList() else listOf("x" to "水平", "y" to "垂直", "opacity" to "透明度") +
             if (needsBlur) listOf("blur" to "模糊强度", "tint" to "背景明暗") else emptyList()
