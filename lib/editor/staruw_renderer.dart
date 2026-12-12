@@ -14,6 +14,23 @@ import 'model_lockup.dart';
 ui.Color staruwColor(String rgba) =>
     ui.Color(int.parse(rgba.substring(7, 9) + rgba.substring(1, 7), radix: 16));
 
+String _catalogKey(String s) => s
+    .trim()
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .replaceAllMapped(RegExp('[A-Z]'), (m) => m[0]!.toLowerCase());
+
+Map? _findCatalogEntry(Map catalog, String model, String make) {
+  final name = _catalogKey(model), brand = _catalogKey(make);
+  for (final entry in catalog['entries'] as List) {
+    if (_catalogKey(entry['model'] as String) == name &&
+        (entry['make'] == null ||
+            _catalogKey(entry['make'] as String) == brand)) {
+      return entry as Map;
+    }
+  }
+  return null;
+}
+
 class StaruwRenderResources {
   final Map u;
   final Map<String, ui.Image> images;
@@ -27,18 +44,8 @@ class StaruwRenderResources {
   Map get fonts => space['fonts'] as Map;
   Map get resources => u['resources'] as Map;
   ModelLockup? nativeModel(PhotoMetadata metadata) {
-    String norm(String s) => s
-        .trim()
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .replaceAllMapped(RegExp('[A-Z]'), (m) => m[0]!.toLowerCase());
     for (final catalog in catalogs.values) {
-      final entries = (catalog['entries'] as List).where(
-        (e) =>
-            norm(e['model'] as String) == norm(metadata.model) &&
-            (e['make'] == null ||
-                norm(e['make'] as String) == norm(metadata.make)),
-      );
-      final found = entries.firstOrNull;
+      final found = _findCatalogEntry(catalog, metadata.model, metadata.make);
       if (found == null) continue;
       final size = ui.Size(
         (found['size'][0] as num).toDouble(),
@@ -214,19 +221,20 @@ class StaruwRenderResources {
         'color': '#FFFFFFFF',
       }, axes: axes);
       final width = p.longestLine.ceil() + 4, height = p.height.ceil() + 8;
-      staruwNeed(
-        width > 0 &&
-            width <= 32768 &&
-            height <= 1024 &&
-            width * height <= 8 * 1024 * 1024,
-        'E_LIMIT',
-        '字高探针超过预算',
-      );
-      final recorder = ui.PictureRecorder();
-      final canvas = ui.Canvas(recorder);
-      canvas.drawParagraph(p, const ui.Offset(2, 4));
-      final picture = recorder.endRecording();
+      ui.Picture? picture;
       try {
+        staruwNeed(
+          width > 0 &&
+              width <= 32768 &&
+              height <= 1024 &&
+              width * height <= 8 * 1024 * 1024,
+          'E_LIMIT',
+          '字高探针超过预算',
+        );
+        final recorder = ui.PictureRecorder();
+        final canvas = ui.Canvas(recorder);
+        canvas.drawParagraph(p, const ui.Offset(2, 4));
+        picture = recorder.endRecording();
         final image = await picture.toImage(width, height);
         try {
           final raw = await image.toByteData(
@@ -248,7 +256,7 @@ class StaruwRenderResources {
           image.dispose();
         }
       } finally {
-        picture.dispose();
+        picture?.dispose();
         p.dispose();
       }
     });
@@ -294,7 +302,8 @@ class StaruwRenderPlan {
   final StaruwPhotoData data;
   final Map<String, _StaruwText> _texts = {};
   final Map<String, Map> _models = {};
-  CanvasLayout get layout => geometry.layout;
+  final Map<String, StaruwRect> _bounds = {};
+  late final CanvasLayout layout = geometry.layout;
   StaruwRenderPlan._(
     this.document,
     this.scene,
@@ -348,6 +357,7 @@ class StaruwRenderPlan {
         staruwNeed(rect.width == rect.height, 'E_BINDING', '圆形图片边界必须为正方形');
       }
       final id = n['id'] as String;
+      _bounds[id] = rect;
       if (n['type'] == 'text') {
         final text = data.content(n['content'] as Map);
         if (text.isNotEmpty) {
@@ -360,25 +370,18 @@ class StaruwRenderPlan {
           );
         }
       } else if (n['type'] == 'model') {
-        String norm(String s) => s
-            .trim()
-            .replaceAll(RegExp(r'\s+'), ' ')
-            .replaceAllMapped(RegExp('[A-Z]'), (m) => m[0]!.toLowerCase());
-        final model = norm(data.fields['photo.model'] as String? ?? ''),
-            make = norm(data.fields['photo.make'] as String? ?? '');
-        final matches = (resources.catalogs[n['catalogId']]!['entries'] as List)
-            .where(
-              (e) =>
-                  norm(e['model'] as String) == model &&
-                  (e['make'] == null || norm(e['make'] as String) == make),
-            );
-        final exact = matches.firstOrNull;
+        final model = data.fields['photo.model'] as String? ?? '';
+        final exact = _findCatalogEntry(
+          resources.catalogs[n['catalogId']]!,
+          model,
+          data.fields['photo.make'] as String? ?? '',
+        );
         if (exact != null) {
-          _models[id] = exact as Map;
-        } else if (model.isNotEmpty) {
+          _models[id] = exact;
+        } else if (model.trim().isNotEmpty) {
           _texts[id] = await _staruwText(
             resources,
-            data.fields['photo.model'] as String,
+            model,
             n['fallbackFontId'] as String,
             n['textStyle'] as Map,
             rect,
@@ -445,7 +448,7 @@ class StaruwRenderPlan {
             ui.BlendMode.srcIn,
           ),
       );
-      _nodes(c, scene['nodes'] as List, null);
+      _nodes(c, scene['nodes'] as List);
       c.restore();
       c.restore();
       return;
@@ -456,10 +459,15 @@ class StaruwRenderPlan {
       all,
       ui.Paint()..colorFilter = const ui.ColorFilter.linearToSrgbGamma(),
     );
-    _background(c, all);
+    // A full-bleed photo clears the entire decoration layer. Avoid recording
+    // and filtering a background which cannot contribute to the result.
+    final emptyBackdrop = decorationOnly && !backgroundOnly && photo == all;
+    if (!emptyBackdrop) _background(c, all);
     if (!backgroundOnly) {
       if (decorationOnly) {
-        c.drawRect(photo, ui.Paint()..blendMode = ui.BlendMode.clear);
+        if (!emptyBackdrop) {
+          c.drawRect(photo, ui.Paint()..blendMode = ui.BlendMode.clear);
+        }
       } else {
         c.saveLayer(
           photo,
@@ -468,7 +476,7 @@ class StaruwRenderPlan {
         _bitmap(c, image, photo, 'contain');
         c.restore();
       }
-      _nodes(c, scene['nodes'] as List, null);
+      _nodes(c, scene['nodes'] as List);
     }
     c.restore();
     c.restore();
@@ -594,20 +602,21 @@ class StaruwRenderPlan {
     c.restore();
   }
 
-  void _nodes(ui.Canvas c, List children, StaruwRect? parent) {
+  void _nodes(ui.Canvas c, List children) {
     for (final n in children) {
       if (n['visible'] == false || n['opacity'] == 0) continue;
-      final rect = StaruwGeometry.resolve(
-        geometry.reference(n['bounds']['reference'] as String, parent: parent),
-        n['bounds'] as Map,
-      );
-      final local = ui.Rect.fromLTWH(0, 0, rect.width, rect.height),
-          pivot = n['bounds']['pivot'] as List;
+      final id = n['id'] as String;
+      final rect = _bounds[id]!;
+      final local = ui.Rect.fromLTWH(0, 0, rect.width, rect.height);
       c.save();
       c.translate(rect.x, rect.y);
-      c.translate(pivot[0] * rect.width, pivot[1] * rect.height);
-      c.rotate((n['rotation'] as num? ?? 0) * math.pi / 180);
-      c.translate(-pivot[0] * rect.width, -pivot[1] * rect.height);
+      final rotation = n['rotation'] as num? ?? 0;
+      if (rotation != 0) {
+        final pivot = n['bounds']['pivot'] as List;
+        c.translate(pivot[0] * rect.width, pivot[1] * rect.height);
+        c.rotate(rotation * math.pi / 180);
+        c.translate(-pivot[0] * rect.width, -pivot[1] * rect.height);
+      }
       final opacity = (n['opacity'] as num? ?? 1).toDouble();
       final group = n['type'] == 'group';
       if (group && n['clipChildren'] == true) c.clipRect(local);
@@ -620,7 +629,6 @@ class StaruwRenderPlan {
               ? null
               : const ui.ColorFilter.srgbToLinearGamma(),
       );
-      final id = n['id'] as String;
       if (group) {
         final replacement = n['replacement'] as Map?;
         if (replacement?['mode'] == 'image') {
@@ -637,11 +645,7 @@ class StaruwRenderPlan {
         } else if (replacement?['mode'] == 'text') {
           _linear(c, local, () => _texts[id]?.paint(c));
         } else {
-          _nodes(
-            c,
-            n['children'] as List,
-            StaruwRect(0, 0, rect.width, rect.height),
-          );
+          _nodes(c, n['children'] as List);
         }
       } else if (n['type'] == 'image') {
         var bounds = local;

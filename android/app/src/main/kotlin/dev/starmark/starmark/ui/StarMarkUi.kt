@@ -63,9 +63,14 @@ internal fun EmptyState(title: String, description: String, action: String? = nu
 @Composable
 internal fun PhotoThumbnail(path: String, modifier: Modifier = Modifier, description: String? = null, contentScale: ContentScale = ContentScale.Crop, cornerRadius: androidx.compose.ui.unit.Dp = 20.dp, onAspectRatio: ((Float) -> Unit)? = null, decodeEdge: Int = 512) {
     val context = LocalContext.current
-    val bitmap by produceState(ThumbnailCache.peek(path, decodeEdge), path, decodeEdge) {
-        value = ThumbnailCache.peek(path, decodeEdge)
-        value = ThumbnailCache.load(context.applicationContext, path, decodeEdge)
+    val target = ThumbnailCache.decodeTarget(decodeEdge)
+    // Recycled tiles start with their own pixels. A hit on an immutable asset
+    // needs neither a dispatched coroutine nor a second pass through the decoder queue.
+    val bitmap = key(path, target) {
+        val cached = remember { ThumbnailCache.peek(path, target) }
+        cached ?: produceState<androidx.compose.ui.graphics.ImageBitmap?>(null) {
+            value = ThumbnailCache.load(context.applicationContext, path, target)
+        }.value
     }
     val ratioCallback by rememberUpdatedState(onAspectRatio)
     LaunchedEffect(bitmap) {

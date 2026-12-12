@@ -56,7 +56,6 @@ class WatermarkPainter extends CustomPainter {
     if (images.scene != null) return null;
     if (images.xiaomi != null) return images.xiaomi!.decorationBounds;
     Rect? result;
-    final recorder = ui.PictureRecorder();
     final layout = document.layout(asset.width, asset.height);
     WatermarkPainter(
       document,
@@ -64,10 +63,9 @@ class WatermarkPainter extends CustomPainter {
       images,
       onDecorationBounds: (rect) => result = rect,
     )._watermark(
-      Canvas(recorder),
+      null,
       Rect.fromLTWH(0, 0, layout.width.toDouble(), layout.height.toDouble()),
     );
-    recorder.endRecording().dispose();
     return result;
   }
 
@@ -211,34 +209,50 @@ class WatermarkPainter extends CustomPainter {
     canvas.restore();
   }
 
-  void _watermark(Canvas canvas, Rect all) {
+  void _watermark(Canvas? canvas, Rect all) {
+    final painters = <TextPainter>[];
+    try {
+      _paintWatermark(canvas, all, painters);
+    } finally {
+      for (final painter in painters) {
+        painter.dispose();
+      }
+    }
+  }
+
+  void _paintWatermark(Canvas? canvas, Rect all, List<TextPainter> painters) {
     final d = document;
     final font = d.font.resolveFor(asset.metadata);
     final short = math.min(asset.width, asset.height).toDouble();
     final fs = short * .022 * d.scale;
     final selectedColor = Color(d.textColor);
     final color = selectedColor.withValues(alpha: selectedColor.a * d.opacity);
-    TextPainter text(String value, {double? fontSize}) => TextPainter(
-      text: TextSpan(
-        text: value,
-        style: TextStyle(
-          fontFamily: images.family,
-          fontFamilyFallback: [images.fallbackFamily],
-          fontSize: fontSize ?? fs,
-          color: color,
-          fontWeight:
-              FontWeight.values[((font.weight / 100).round() - 1).clamp(0, 8)],
-          fontStyle: font.style == 'italic'
-              ? FontStyle.italic
-              : FontStyle.normal,
-          fontVariations: font.axes.entries
-              .map((e) => ui.FontVariation(e.key, e.value))
-              .toList(),
+    final style = TextStyle(
+      fontFamily: images.family,
+      fontFamilyFallback: [images.fallbackFamily],
+      fontSize: fs,
+      color: color,
+      fontWeight:
+          FontWeight.values[((font.weight / 100).round() - 1).clamp(0, 8)],
+      fontStyle: font.style == 'italic' ? FontStyle.italic : FontStyle.normal,
+      fontVariations: font.axes.entries
+          .map((e) => ui.FontVariation(e.key, e.value))
+          .toList(),
+    );
+    TextPainter text(String value, {double? fontSize}) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: value,
+          style: fontSize == null ? style : style.copyWith(fontSize: fontSize),
         ),
-      ),
-      textDirection: TextDirection.ltr,
-      maxLines: 2,
-    )..layout(maxWidth: all.width * .86);
+        textDirection: TextDirection.ltr,
+        maxLines: 2,
+      );
+      painters.add(painter);
+      painter.layout(maxWidth: all.width * .86);
+      return painter;
+    }
+
     final hasFields =
         (d.xiaomiOptions['exifOverrides'] as Map?)?.values.any(
           (value) => value is String && value.trim().isNotEmpty,
@@ -263,7 +277,9 @@ class WatermarkPainter extends CustomPainter {
                 : asset.metadata.model)
           : '',
     );
-    final caption = text(d.caption, fontSize: fs * .85);
+    final caption = d.caption.isEmpty
+        ? null
+        : text(d.caption, fontSize: fs * .85);
     final model = images.model;
     final lockup = d.showModel ? images.modelLockup : null;
     final useModel =
@@ -286,7 +302,7 @@ class WatermarkPainter extends CustomPainter {
         (hasParameters ? parameterText.width : 0) +
         (hasParameters && d.showModel ? gap : 0) +
         (d.showModel ? modelW : 0);
-    final naturalWidth = math.max(contentWidth, caption.width);
+    final naturalWidth = math.max(contentWidth, caption?.width ?? 0.0);
     if (naturalWidth <= 0) return;
     final fit = math.min(1.0, all.width * .92 / naturalWidth);
     final rowH = math.max(
@@ -294,7 +310,7 @@ class WatermarkPainter extends CustomPainter {
       math.max(modelText.height, parameterText.height),
     );
     final height =
-        (rowH + (d.caption.isNotEmpty ? caption.height + fs * .25 : 0)) * fit;
+        (rowH + (caption != null ? caption.height + fs * .25 : 0)) * fit;
     final width = naturalWidth * fit;
     final cx = (d.x * all.width).clamp(
       width / 2 + all.width * .015,
@@ -307,6 +323,8 @@ class WatermarkPainter extends CustomPainter {
     onDecorationBounds?.call(
       Rect.fromLTWH(cx - width / 2, cy - height / 2, width, height),
     );
+    // Hit testing needs the layout only, not a raster mask at export size.
+    if (canvas == null) return;
     canvas.save();
     canvas.translate(cx - width / 2, cy - height / 2);
     canvas.scale(fit);
@@ -399,7 +417,7 @@ class WatermarkPainter extends CustomPainter {
         modelText.paint(canvas, Offset(x, (rowH - modelText.height) / 2));
       }
     }
-    if (d.caption.isNotEmpty) {
+    if (caption != null) {
       caption.paint(
         canvas,
         Offset((naturalWidth - caption.width) / 2, rowH + fs * .25),
@@ -415,13 +433,20 @@ class WatermarkPainter extends CustomPainter {
         document.enabled != oldDelegate.document.enabled) {
       return true;
     }
-    if (document.enabled && images.xiaomi != null) {
+    if (document.enabled &&
+        (images.scene != null || oldDelegate.images.scene != null)) {
+      return !identical(images.scene, oldDelegate.images.scene);
+    }
+    if (document.enabled &&
+        (images.xiaomi != null || oldDelegate.images.xiaomi != null)) {
       return !identical(images.xiaomi, oldDelegate.images.xiaomi);
     }
     return !identical(document, oldDelegate.document) ||
         !identical(asset, oldDelegate.asset) ||
         !identical(images.photo, oldDelegate.images.photo) ||
         !identical(images.background, oldDelegate.images.background) ||
+        images.backgroundToned != oldDelegate.images.backgroundToned ||
+        !identical(images.regionAssets, oldDelegate.images.regionAssets) ||
         !identical(images.model, oldDelegate.images.model) ||
         !identical(images.brand, oldDelegate.images.brand) ||
         !identical(images.modelLockup, oldDelegate.images.modelLockup) ||

@@ -112,7 +112,7 @@ extension _PhotoExportWorkflow on NativeUiBridge {
       _settings['exportSizePercent'] as int,
       scope != _PhotoExportScope.privatePhoto && _settings['exportEmbedOriginal'] == true,
     );
-    request.unconfirmedResults = scope.isBatch
+    request.unconfirmedResults = scope.isBatch || scope == _PhotoExportScope.batchPhoto
         ? items.where((item) => _session.results[item.photo.id] == '待核对').length
         : 0;
     if (!options &&
@@ -239,6 +239,13 @@ extension _PhotoExportWorkflow on NativeUiBridge {
     final source = editor;
     final item = request.items.single;
     await _exclusive(() async {
+      if (request.scope == _PhotoExportScope.batchPhoto) {
+        await flushBatch();
+        final result = await _exportBatchItem(request, item);
+        if (result.failure != null) throw FormatException(result.failure!);
+        if (result.interruption != null) source.inform(result.interruption!);
+        return;
+      }
       await source.export(
         photo: item.photo,
         style: item.style,

@@ -30,8 +30,10 @@ internal object TiledPhotoExporter {
         require((args["width"] as Number).toInt() == width && (args["height"] as Number).toInt() == height)
         require(json.getInt("tileWidth") == TILE_WIDTH && json.getInt("tileHeight") == STRIP_HEIGHT)
         val root = requireNotNull(manifest.canonicalFile.parentFile)
+        val original = source.canonicalFile
+        val output = destination.canonicalFile
         fun privateFile(path: String): File = File(path).canonicalFile.also {
-            require(it.isFile && it.toPath().startsWith(root.toPath()) && it != source.canonicalFile && it != destination.canonicalFile)
+            require(it.isFile && it.toPath().startsWith(root.toPath()) && it != original && it != output)
         }
         val verifiedEmpty = HashSet<Triple<File, Int, Int>>()
         fun tiles(array: JSONArray): List<Tile> {
@@ -74,6 +76,10 @@ internal object TiledPhotoExporter {
         val orientation = (args["sourceOrientation"] as? Number)?.toInt() ?: 1
         require(orientation in 0..8)
         val quality = PhotoExporter.jpegQuality(args)
+        // Recheck the original, including when a draft has stale HDR flags. Live video is
+        // handled separately, using its own frame and the encoded full-resolution cover.
+        val sdrStatus = PhotoHdr.confirmedSdrStatus(source)
+        check(args["hdrExpected"] != true || sdrStatus == null) { "无法完整保留这张照片的 HDR 数据" }
         val sample = PhotoCompositor.sourceSampleSize(bounds.outWidth, bounds.outHeight, rect, orientation)
         val transform = sourceMatrix(bounds.outWidth, bounds.outHeight, rect, orientation)
         val inverse = Matrix().apply { check(transform.invert(this)) }
@@ -82,13 +88,21 @@ internal object TiledPhotoExporter {
         try {
             StreamingJpeg(destination, width, height, quality,
                 iccProfile(space)).use { encoder ->
-                var y = 0
-                while (y < height) {
-                    val h = minOf(STRIP_HEIGHT, height-y)
-                    val strip = Bitmap.createBitmap(width,h,
-                        if (linear) Bitmap.Config.RGBA_F16 else Bitmap.Config.ARGB_8888,
-                        false, if (linear) ColorSpace.get(ColorSpace.Named.LINEAR_EXTENDED_SRGB) else space)
-                    try {
+                val config = if (linear) Bitmap.Config.RGBA_F16 else Bitmap.Config.ARGB_8888
+                val workingSpace = if (linear) ColorSpace.get(ColorSpace.Named.LINEAR_EXTENDED_SRGB) else space
+                val photoPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+                val dither = Paint(Paint.DITHER_FLAG)
+                var strip: Bitmap? = null
+                var encodedStrip: Bitmap? = null
+                try {
+                    // write() consumes the entire strip synchronously. Each pass clears its
+                    // canvas, so only a shorter final strip requires new pixel storage.
+                    for (y in 0 until height step STRIP_HEIGHT) {
+                        val h = minOf(STRIP_HEIGHT, height - y)
+                        if (strip == null || strip.height != h) {
+                            strip?.recycle()
+                            strip = Bitmap.createBitmap(width, h, config, false, workingSpace)
+                        }
                         val canvas = Canvas(strip)
                         canvas.drawColor(Color.WHITE)
                         canvas.translate(0f,-y.toFloat())
@@ -108,14 +122,14 @@ internal object TiledPhotoExporter {
                             val region = Rect(start(raw.left), start(raw.top),
                                 end(raw.right, bounds.outWidth), end(raw.bottom, bounds.outHeight))
                             val photo = decoder.decodeRegion(region, BitmapFactory.Options().apply {
-                                inPreferredConfig = if (linear) Bitmap.Config.RGBA_F16 else Bitmap.Config.ARGB_8888
+                                inPreferredConfig = config
                                 inPreferredColorSpace = space
                                 inSampleSize = sample
                             }) ?: error("原片分块解码失败")
                             try {
                                 if (Build.VERSION.SDK_INT >= 34 && photo.hasGainmap()) photo.setGainmap(null)
                                 canvas.save(); canvas.clipRect(rect); canvas.concat(transform)
-                                canvas.drawBitmap(photo, null, region, Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG))
+                                canvas.drawBitmap(photo, null, region, photoPaint)
                                 canvas.restore()
                             } finally { photo.recycle() }
                         }
@@ -123,19 +137,26 @@ internal object TiledPhotoExporter {
                         if (linear) {
                             // Quantize only after linear extended-range blending,
                             // in the same ICC space passed to the JPEG encoder.
-                            val encodedStrip = Bitmap.createBitmap(width, h, Bitmap.Config.ARGB_8888, false, space)
-                            try {
-                                Canvas(encodedStrip).drawBitmap(strip, 0f, 0f, Paint(Paint.DITHER_FLAG))
-                                encoder.write(encodedStrip)
-                            } finally { encodedStrip.recycle() }
+                            if (encodedStrip == null || encodedStrip.height != h) {
+                                encodedStrip?.recycle()
+                                encodedStrip = Bitmap.createBitmap(width, h, Bitmap.Config.ARGB_8888, false, space)
+                            }
+                            Canvas(encodedStrip).drawBitmap(strip, 0f, 0f, dither)
+                            encoder.write(encodedStrip)
                         } else encoder.write(strip)
-                    } finally { strip.recycle() }
-                    y += h
+                    }
+                    encoder.finish()
+                } finally {
+                    strip?.recycle()
+                    encodedStrip?.recycle()
                 }
-                encoder.finish()
             }
         } finally { decoder.recycle() }
 
+        if (sdrStatus != null) {
+            val status = if (Build.VERSION.SDK_INT >= 34) sdrStatus else "api_unsupported"
+            return Result(width, height, space.isSrgb, PhotoHdr.Attachment(false, status))
+        }
         if (quality < 100) {
             val mask = (args["hdrMaskPath"] as? String)?.let { decodeBounded(privateFile(it)) }
             val hdr = try { PhotoHdr.attachToEncodedCover(source, destination, rect, width, height, orientation, mask) }

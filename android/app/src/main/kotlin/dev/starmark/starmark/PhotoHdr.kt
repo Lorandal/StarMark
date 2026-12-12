@@ -59,12 +59,15 @@ internal object PhotoHdr {
     private val SRGB = ColorSpace.get(ColorSpace.Named.SRGB) as ColorSpace.Rgb
     private val SRGB_LINEAR = DoubleArray(256) { SRGB.eotf.applyAsDouble(it / 255.0) }
 
+    /** Only a positive SDR header result permits omitting the tiled HDR carrier preview. */
+    internal fun confirmedSdrStatus(source: File): String? = inspectHeader(source).sdrStatus
+
     /** A lossy JPEG can change its SDR base considerably. Rebuild the gainmap
      * against the actual encoded base and store its numeric samples at high quality. */
     fun attachToEncodedCover(source: File, cover: File, rect: Rect, width: Int, height: Int,
         orientation: Int, mask: Bitmap?): Attachment {
         if (Build.VERSION.SDK_INT < 34) return Attachment(false, "api_unsupported")
-        inspectHeader(source).sdrStatus?.let { return Attachment(false, it) }
+        confirmedSdrStatus(source)?.let { return Attachment(false, it) }
         val options = decodeOptions(cover, 2048) ?: error("无法读取 JPEG 封面")
         val bitmap = BitmapFactory.decodeFile(cover.path, options) ?: error("无法读取 JPEG 封面")
         try {
@@ -161,7 +164,7 @@ internal object PhotoHdr {
         var createdMap: Bitmap? = null
         var transferred = false
         return try {
-            inspectHeader(source).sdrStatus?.let { return Attachment(false, it) }
+            confirmedSdrStatus(source)?.let { return Attachment(false, it) }
             val options = decodeOptions(source, 4096) ?: return Attachment(false, "decode_failed")
             decoded = BitmapFactory.decodeFile(source.path, options) ?: return Attachment(false, "decode_failed")
             if (!decoded.hasGainmap()) return Attachment(false, "no_decodable_gainmap")
@@ -659,6 +662,7 @@ internal object PhotoHdr {
         val horizontal = FloatArray(Math.multiplyExact(mapWidth, maskHeight))
         val result = FloatArray(mapWidth * mapHeight)
         val input = CachedPixels(mask, preserveNumeric = true)
+        val alphaOnly = mask.config == Bitmap.Config.ALPHA_8
         val row = FloatArray(maskWidth)
         val deque = IntArray(max(maskWidth, maskHeight))
         fun first(index: Int, inputSize: Int, mapSize: Int) =
@@ -672,7 +676,7 @@ internal object PhotoHdr {
         for (y in 0 until maskHeight) {
             for (x in 0 until maskWidth) {
                 val pixel = input.get(x, y)
-                row[x] = if (mask.config == Bitmap.Config.ALPHA_8) Color.alpha(pixel) / 255f
+                row[x] = if (alphaOnly) Color.alpha(pixel) / 255f
                     else Color.red(pixel) * Color.alpha(pixel) / 65025f
             }
             var head = 0
@@ -778,9 +782,10 @@ internal object PhotoHdr {
 
     private class PixelSampler(bitmap: Bitmap, private val numeric: Boolean) : Sampler(bitmap) {
         private val cached = CachedPixels(bitmap, preserveNumeric = numeric)
+        private val alphaOnly = bitmap.config == Bitmap.Config.ALPHA_8
         override fun read(x: Int, y: Int, result: DoubleArray) {
             val pixel = cached.get(x, y)
-            if (bitmap.config == Bitmap.Config.ALPHA_8) {
+            if (alphaOnly) {
                 val value = Color.alpha(pixel) / 255.0
                 result[0] = value; result[1] = value; result[2] = value
             } else if (numeric) {

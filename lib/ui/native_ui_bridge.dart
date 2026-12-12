@@ -26,6 +26,8 @@ import '../services/reversible_edit.dart';
 part 'photo_export_workflow.dart';
 part 'incoming_share.dart';
 
+typedef _StyleRow = ({StylePreset style, bool custom, bool checked, bool selected});
+
 /// The native shell owns presentation; this bridge owns editor commands/state.
 class NativeUiBridge extends ChangeNotifier {
   NativeUiBridge(this.photoEditor, {AppUpdateService? updateService})
@@ -246,10 +248,35 @@ class NativeUiBridge extends ChangeNotifier {
   bool get busy => _operationBusy || _batchRunning || editor.busy;
 
   List<Map<String, dynamic>>? _acknowledgedModels;
+  List<_StyleRow>? _acknowledgedStyles;
+  int _hostGeneration = 0;
   Map<String, dynamic> get snapshot => _buildSnapshot(includeModels: true);
 
-  Map<String, dynamic> _buildSnapshot({required bool includeModels}) {
-    final doc = editor.effectiveDocument();
+  List<_StyleRow> _styleRows(EditDocument doc) {
+    final customIds = editor.userStyles.map((s) => s.id).toSet();
+    late final selectedDesign = jsonEncode(doc.toJson());
+    return [
+      for (final style in editor.allStyles)
+        (
+          style: style,
+          custom: customIds.contains(style.id),
+          checked: _selectedWatermarks.contains(style.id),
+          selected: doc.packageId.isNotEmpty
+              ? doc.packageId == style.document.packageId
+              : style.document.packageId.isEmpty &&
+                  selectedDesign == jsonEncode(style.document.toJson()),
+        ),
+    ];
+  }
+
+  Map<String, dynamic> _buildSnapshot({
+    required bool includeModels,
+    EditDocument? effectiveDocument,
+    List<_StyleRow>? styleRows,
+    bool reuseStyles = false,
+  }) {
+    final doc = effectiveDocument ?? editor.effectiveDocument();
+    final rows = styleRows ?? _styleRows(doc);
     final nativeStaruw =
         doc.isStaruw && !doc.isStaruwScene && doc.xiaomiConfig != null;
     final quick = nativeStaruw ? StaruwNativeAdapter.metadataToggles(doc) : null;
@@ -257,7 +284,6 @@ class NativeUiBridge extends ChangeNotifier {
         ? StaruwNativeAdapter.photo(doc, editor.asset).metadata
         : editor.asset.metadata;
     final serialized = doc.toJson();
-    final selectedDesign = doc.packageId.isEmpty ? jsonEncode(serialized) : null;
     final document = _copy(Map.of(serialized)
       ..remove('xiaomiConfig')
       ..remove('resourceBindings')
@@ -351,30 +377,28 @@ class NativeUiBridge extends ChangeNotifier {
       },
       'document': document,
       'staruw': _staruwState(doc),
-      'styles': [
-        for (final style in editor.allStyles)
+      if (reuseStyles) 'reuseStyles': true,
+      if (!reuseStyles) 'styles': [
+        for (final (:style, :custom, :checked, :selected) in rows)
           {
             'id': style.id,
             'title': style.title,
             'image': style.image,
             'stripImage': style.image,
             'mode': style.document.mode.name,
-            'custom': editor.userStyles.any((s) => s.id == style.id),
+            'custom': custom,
             'native': style.document.xiaomiConfig != null,
             'staruw': style.document.isStaruw,
             'preserve': style.document.staruwPreserved,
             if (style.document.isStaruw)
               'compatibility': style.document.staruwReport,
             'factory': style.factory,
-            'checked': _selectedWatermarks.contains(style.id),
+            'checked': checked,
             'category': style.category.isNotEmpty ? style.category : 'custom',
             'categoryTitle': style.categoryTitle.isNotEmpty
                 ? style.categoryTitle
                 : '自定义水印',
-            'selected': doc.packageId.isNotEmpty
-                ? doc.packageId == style.document.packageId
-                : style.document.packageId.isEmpty &&
-                      selectedDesign == jsonEncode(style.document.toJson()),
+            'selected': selected,
           },
       ],
       'drafts': [for (final draft in editor.drafts) _draftRow(draft)],
@@ -383,8 +407,7 @@ class NativeUiBridge extends ChangeNotifier {
         'active': _selectingWatermarks,
         'selectedCount': _selectedWatermarks.length,
         'allSelected':
-            editor.allStyles.isNotEmpty &&
-            _selectedWatermarks.length == editor.allStyles.length,
+            rows.isNotEmpty && _selectedWatermarks.length == rows.length,
         'canDelete':
             _selectedWatermarks.isNotEmpty &&
             _selectedWatermarks.every(
@@ -1090,6 +1113,7 @@ class NativeUiBridge extends ChangeNotifier {
       _batchRevision = active.revision;
       _session.histories[active.asset.id] = active.history;
       _session.results.remove(active.asset.id);
+      _session.failureReasons.remove(active.asset.id);
       _scheduleBatchSave();
     }
     final watermarkIds = photoEditor.allStyles.map((style) => style.id).toSet();
@@ -1136,17 +1160,31 @@ class NativeUiBridge extends ChangeNotifier {
 
   Future<void> _sendState() async {
     try {
+      final generation = _hostGeneration;
       final models = editor.modelCatalog;
-      final full = !identical(models, _acknowledgedModels);
+      final full = !listEquals(models, _acknowledgedModels);
+      final doc = editor.effectiveDocument();
+      final rows = _styleRows(doc);
+      final reuseStyles = !full && listEquals(rows, _acknowledgedStyles);
       final accepted = await channel.invokeMethod<Object?>(
-        'state', _buildSnapshot(includeModels: full),
+        'state',
+        _buildSnapshot(
+          includeModels: full,
+          effectiveDocument: doc,
+          styleRows: rows,
+          reuseStyles: reuseStyles,
+        ),
       );
+      if (_disposed || generation != _hostGeneration) return;
       _acknowledgedModels = accepted == true ? models : null;
+      _acknowledgedStyles = accepted == true ? rows : null;
       if (!full && accepted == false) _statePending = true;
     } on MissingPluginException {
       _acknowledgedModels = null;
+      _acknowledgedStyles = null;
     } on PlatformException {
       _acknowledgedModels = null;
+      _acknowledgedStyles = null;
     }
   }
 
@@ -1508,7 +1546,9 @@ class NativeUiBridge extends ChangeNotifier {
           if (_editingTemplate == null) throw const FormatException('未打开模板');
           editor.apply(_editingTemplate!.document, '恢复出厂设置');
         case 'sync':
+          _hostGeneration++;
           _acknowledgedModels = null;
+          _acknowledgedStyles = null;
           break;
         case 'position.align':
           if (editor.document.xiaomiConfig != null) {
@@ -1589,7 +1629,9 @@ class NativeUiBridge extends ChangeNotifier {
           });
         case 'photo.export':
           cancelInteraction();
-          await _requestPhotoExport(_PhotoExportScope.photo);
+          await _requestPhotoExport(
+            _batchEditor == null ? _PhotoExportScope.photo : _PhotoExportScope.batchPhoto,
+          );
         case 'photo.privacy':
           if (_page != 'editor' || _batchEditor != null || _exportDialog != null) {
             throw const FormatException('请在单张编辑中保存隐私副本');
@@ -2566,6 +2608,48 @@ class NativeUiBridge extends ChangeNotifier {
     _session.pendingContent.remove(_session.lastPhoto);
   }
 
+  // Single saves from the batch editor and bulk exports must share the same
+  // journal. Otherwise a successful retry stays in the failed-only selection.
+  Future<({String? failure, String? interruption})> _exportBatchItem(
+    _PhotoExportDialog request,
+    _ExportItem item,
+  ) async {
+    final id = item.photo.id;
+    final directory = photoEditor.directory;
+    try {
+      await _session.recordResult(directory, id, 'saving');
+    } on FileSystemException {
+      const reason = '无法记录导出进度，请检查存储空间后重试';
+      _session.results[id] = '失败';
+      _session.failureReasons[id] = reason;
+      return (failure: reason, interruption: reason);
+    }
+    String? failure;
+    try {
+      await editor.export(
+        photo: item.photo,
+        style: item.style,
+        staticOutput: request.staticOutput,
+        embedOriginal: request.embedOriginal,
+        qualityPercent: request.quality,
+        sizePercent: request.size,
+      );
+    } catch (error) {
+      failure = _batchFailureReason(error);
+    }
+    try {
+      await _session.recordResult(
+        directory, id, failure == null ? '已导出' : '失败',
+        reason: failure,
+      );
+    } on FileSystemException {
+      // The album write and the local journal cannot commit atomically.
+      if (failure == null) _session.results[id] = '待核对';
+      return (failure: failure, interruption: '导出结果未能记录，请核对相册并检查存储空间');
+    }
+    return (failure: failure, interruption: null);
+  }
+
   Future<void> _exportBatch(_PhotoExportDialog request) async {
     _completed = 0;
     _failed = 0;
@@ -2583,46 +2667,13 @@ class NativeUiBridge extends ChangeNotifier {
         return;
       }
       for (final item in request.items) {
-        final photo = item.photo;
         if (_cancelled || _disposed) break;
-        try {
-          await _session.recordResult(photoEditor.directory, photo.id, 'saving');
-        } on FileSystemException {
-          // The exporter has not been called: this item is safe to retry.
-          _session.results[photo.id] = '失败';
-          _session.failureReasons[photo.id] = '无法记录导出进度，请检查存储空间后重试';
-          _completed++;
-          _failed++;
-          _cancelled = true;
-          interrupted = _session.failureReasons[photo.id];
-          break;
-        }
-        String? failure;
-        try {
-          await editor.export(
-            photo: photo,
-            style: item.style,
-            staticOutput: request.staticOutput,
-            embedOriginal: request.embedOriginal,
-            qualityPercent: request.quality,
-            sizePercent: request.size,
-          );
-        } catch (error) {
-          failure = _batchFailureReason(error);
-        }
+        final result = await _exportBatchItem(request, item);
         _completed++;
-        if (failure != null) _failed++;
-        try {
-          await _session.recordResult(
-            photoEditor.directory, photo.id, failure == null ? '已导出' : '失败',
-            reason: failure,
-          );
-        } on FileSystemException {
-          // MediaStore and the private result journal cannot commit atomically.
-          // The flushed start record will trigger explicit review on relaunch.
-          if (failure == null) _session.results[photo.id] = '待核对';
+        if (result.failure != null) _failed++;
+        if (result.interruption != null) {
           _cancelled = true;
-          interrupted = '导出结果未能记录，请核对相册并检查存储空间';
+          interrupted = result.interruption;
           break;
         }
         publish();

@@ -14,6 +14,11 @@ import java.util.zip.DeflaterOutputStream
 internal class StreamingPng(
     private val file: File, private val width: Int, private val height: Int, icc: ByteArray?,
 ) : Closeable {
+    init {
+        // Reject impossible dimensions before truncating a file or allocating a scanline.
+        require(width in 1..32768 && height in 1..32768)
+    }
+
     private val output = DataOutputStream(file.outputStream().buffered(65536))
     private val deflater = Deflater(Deflater.BEST_SPEED)
     private val compressed = ByteArray(65536)
@@ -25,7 +30,6 @@ internal class StreamingPng(
 
     init {
         try {
-            require(width in 1..32768 && height in 1..32768)
             output.write(byteArrayOf(137.toByte(), 80, 78, 71, 13, 10, 26, 10))
             chunk("IHDR", ByteArrayOutputStream().also { bytes -> DataOutputStream(bytes).use {
                 it.writeInt(width); it.writeInt(height); it.write(byteArrayOf(8, 2, 0, 0, 0))
@@ -46,11 +50,13 @@ internal class StreamingPng(
         if (pixels.size < bitmap.byteCount) pixels = ByteArray(bitmap.byteCount)
         // copyPixelsToBuffer retains P3 values; getPixels() would silently convert them to sRGB.
         bitmap.copyPixelsToBuffer(ByteBuffer.wrap(pixels))
+        val stride = bitmap.rowBytes
         for (y in 0 until bitmap.height) {
+            val start = y * stride
             row[0] = 1 // PNG Sub filter; no previous full row/strip retained.
             var r = 0; var g = 0; var b = 0
             for (x in 0 until width) {
-                val at = y * bitmap.rowBytes + x * 4
+                val at = start + x * 4
                 val nextR = pixels[at].toInt() and 255
                 val nextG = pixels[at + 1].toInt() and 255
                 val nextB = pixels[at + 2].toInt() and 255

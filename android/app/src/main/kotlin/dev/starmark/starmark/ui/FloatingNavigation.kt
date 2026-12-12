@@ -1,9 +1,7 @@
 package dev.starmark.starmark.ui
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.snap
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -27,6 +25,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -43,6 +42,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -320,11 +321,23 @@ internal fun rememberNavigationPress(held: Boolean, taps: Int, interactive: Bool
 private fun NavigationIndicator(edges: State<Pair<Float, Float>>, track: FloatingNavigationTrack, vertical: Boolean,
                                 inset: Dp, thickness: Dp, shape: MiuixCornerShape, color: Color, pressedColor: Color,
                                 pressure: State<Float>, tag: String) {
-    val (first, second) = edges.value
-    val start = min(first, second).coerceIn(0f, track.width)
-    val end = max(first, second).coerceIn(start, track.width)
-    Box(Modifier.trackBounds(vertical, start.dp, inset, (end - start).dp, thickness)
-        .testTag(tag).navigationPressFace(shape, color, progress = { pressure.value }, pressedColor = pressedColor))
+    // Only the indicator needs a new size/position when its two springs move.
+    // Measure in the current density and preserve the original RTL-relative offset.
+    Box(Modifier.layout { measurable, constraints ->
+        val (first, second) = edges.value
+        val start = min(first, second).coerceIn(0f, track.width)
+        val end = max(first, second).coerceIn(start, track.width)
+        val length = (end - start).dp.roundToPx()
+        val cross = thickness.roundToPx()
+        val width = constraints.constrainWidth(if (vertical) cross else length)
+        val height = constraints.constrainHeight(if (vertical) length else cross)
+        val indicator = measurable.measure(Constraints.fixed(width, height))
+        val along = start.dp.roundToPx()
+        val padding = inset.roundToPx()
+        layout(width, height) {
+            if (vertical) indicator.placeRelative(padding, along) else indicator.placeRelative(along, padding)
+        }
+    }.testTag(tag).navigationPressFace(shape, color, progress = { pressure.value }, pressedColor = pressedColor))
 }
 
 @Composable
@@ -367,9 +380,11 @@ internal fun FloatingNavigationCapsule(
     val activeHovered by interactions[activeIndex].collectIsHoveredAsState()
     val activeFocused by interactions[activeIndex].collectIsFocusedAsState()
     val held = enabled && (pointerHeld || activePressed)
-    val pressFraction = if (layout.iconsOnly) rememberNavigationPress(held, completedTaps, interactive, effects.reduceMotion)
-        else animateFloatAsState(if (held && !effects.reduceMotion) 1f else 0f,
-            animationSpec = if (effects.reduceMotion) snap() else NavigationPressSpring, label = "floatingSelectionPress")
+    // The tap counter resets with the gesture on rotation, RTL and tab changes.
+    // Reset its observer as well so that the reset cannot look like a new tap.
+    val pressFraction = key(gesture) {
+        rememberNavigationPress(held, completedTaps, interactive, effects.reduceMotion)
+    }
     val center = if (dragCenter.isFinite()) dragCenter else track.center(activeIndex)
     val indicatorLength = if (layout.iconsOnly) RailSelectionSize.value else track.itemWidth
     val edges = rememberIndicatorEdges(itemIds, track, selectedIndex, center, indicatorLength, effects.reduceMotion)
@@ -405,7 +420,7 @@ internal fun FloatingNavigationCapsule(
                             if (!change.pressed) {
                                 val target = gesture.release(x, y)
                                 if (target != null) {
-                                    if (layout.iconsOnly) completedTaps++
+                                    completedTaps++
                                     releasedIndex = target
                                     currentSelected(items[target].id)
                                 }

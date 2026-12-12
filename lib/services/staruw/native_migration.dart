@@ -244,6 +244,7 @@ Future<WatermarkPackage> migrateStaruwNative(
     List? when,
     List? variants,
     Map? replacementStyle,
+    List<Map<String, String>>? sharedTargets,
   }) {
     final id = 'b${bindings.length}';
     bindings.add({
@@ -255,14 +256,15 @@ Future<WatermarkPackage> migrateStaruwNative(
       'variants': ?variants,
       'replacementStyle': ?replacementStyle,
     });
+    final targets = sharedTargets ?? <Map<String, String>>[];
+    targets.add({'kind': 'xiaomiBinding', 'id': id, 'property': operation});
+    if (targets.length > 1) return;
     final cid = 'c${controls.length}';
     controls.add({
       'id': cid,
       'scope': 'template',
       ...control,
-      'targets': [
-        {'kind': 'xiaomiBinding', 'id': id, 'property': operation},
-      ],
+      'targets': targets,
       'when': ?when,
     });
     if (control['scope'] != 'photo') defaults[cid] = value;
@@ -343,7 +345,9 @@ Future<WatermarkPackage> migrateStaruwNative(
       'layout': key,
     }, files.keys);
     var backgroundAdded = false;
-    void visit(List nodes, String path) {
+    void visit(List nodes, String path, {bool exifRow = false}) {
+      // Split EXIF fields share one font choice only within their own row.
+      final rowFonts = exifRow ? <String, List<Map<String, String>>>{} : null;
       for (var i = 0; i < nodes.length; i++) {
         final node = nodes[i] as Map,
             pointer = '$path/$i',
@@ -437,6 +441,10 @@ Future<WatermarkPackage> migrateStaruwNative(
               },
               doc.font.automatic ? originalId : doc.font.id,
               when: when,
+              sharedTargets:
+                  rowFonts != null && '${node['text']}'.startsWith('@exif=')
+                  ? rowFonts.putIfAbsent(originalId, () => [])
+                  : null,
             );
           }
         }
@@ -531,7 +539,11 @@ Future<WatermarkPackage> migrateStaruwNative(
           );
         }
         if (node['childViews'] is List) {
-          visit(node['childViews'] as List, '$pointer/childViews');
+          visit(
+            node['childViews'] as List,
+            '$pointer/childViews',
+            exifRow: id == 'exif_row',
+          );
         }
       }
     }

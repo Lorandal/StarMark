@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -17,13 +18,14 @@ import java.io.File
 internal object ThumbnailCache {
     private data class Entry(val stamp: String, val bitmap: ImageBitmap)
     private val cache = object : LruCache<String, Entry>(16 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: Entry) = value.bitmap.width * value.bitmap.height * 4
+        override fun sizeOf(key: String, value: Entry) = value.bitmap.asAndroidBitmap().allocationByteCount
     }
     // Coalesce equal keys without making a slow image block every visible tile.
     // Two decoders bound transient bitmap memory; the retained LRU stays at 16 MiB.
     private val decodeLocks = Array(16) { Mutex() }
     private val decoders = Semaphore(2)
-    private fun key(path: String, edge: Int) = "$edge:$path"
+    fun decodeTarget(edge: Int) = edge.coerceIn(128, 800)
+    private fun key(path: String, edge: Int) = "${decodeTarget(edge)}:$path"
     private fun assetPath(path: String): String? = when {
         path.startsWith("flutter_assets/") -> path
         path.startsWith("assets/") || path.startsWith("asset:") -> "flutter_assets/${path.removePrefix("asset:").removePrefix("/")}"
@@ -49,7 +51,7 @@ internal object ThumbnailCache {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 stream().use { BitmapFactory.decodeStream(it, null, bounds) }
                 var sample = 1
-                val target = edge.coerceIn(128, 800)
+                val target = decodeTarget(edge)
                 while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= target) sample *= 2
                 stream().use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
                     ?.asImageBitmap()?.also { cache.put(id, Entry(stamp, it)) }

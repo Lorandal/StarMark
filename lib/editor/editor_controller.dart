@@ -2360,13 +2360,22 @@ class EditorController extends ChangeNotifier {
   final _retiredFactoryDefinitions = Expando<bool>();
   EditDocument _currentFactoryMarks(EditDocument old) {
     if (!FactoryWatermarkCatalog.isFactoryId(old.packageId) ||
+        old.isStaruw ||
         old.xiaomiConfig == null) {
       return old;
     }
     final definition = old.xiaomiConfig!;
     final retired = _retiredFactoryDefinitions[definition] ??= (() {
       final source = jsonEncode(definition);
+      // Earlier holiday drafts already use SVG marks, but embed the original
+      // single EXIF run (152) or the overlapping metadata row (153).
+      final layoutNode = switch (old.packageId) {
+        'factory-2026_leica_christmas_new_year-152' => 'exif_row',
+        'factory-2026_leica_christmas_new_year-153' => 'metadata_width',
+        _ => null,
+      };
       return RegExp(r'leica(?:_p3|_black|_white)?\.webp').hasMatch(source) ||
+          (layoutNode != null && !source.contains('"id":"$layoutNode"')) ||
           (source.contains('img_model') &&
               !source.contains('starmark_model_ink'));
     })();
@@ -2627,7 +2636,12 @@ class EditorController extends ChangeNotifier {
               bindings: d.resourceBindings,
             );
       await _prepareLunarBindings(d, a);
-      full = await decode(a.path, bundled: a.sample);
+      if (_disposed) throw StateError('导出已取消');
+      // Only StarUW scene materials can sample the source while painting the
+      // decoration. Native composition opens the exact original for each item.
+      full = d.enabled && d.isStaruwScene
+          ? await decode(a.path, bundled: a.sample)
+          : preview?.clone() ?? await decode(a.path, bundled: a.sample);
       if (d.enabled && d.isStaruwScene) {
         staruwNeed(package?.scene != null, 'E_RESOURCE', '缺少通用场景资源');
         scene = await StaruwRenderPlan.create(
@@ -2669,7 +2683,7 @@ class EditorController extends ChangeNotifier {
                   _isImageBackground(d.background)))) {
         final blurResult = await _requestBlur(
           {
-            'path': await _nativeSource(a),
+            'path': sourcePath,
             'orientation': a.orientation,
             'width': originalLayout.width,
             'height': originalLayout.height,
@@ -2681,8 +2695,11 @@ class EditorController extends ChangeNotifier {
         );
         final p = blurResult.$1!;
         blurToned = blurResult.$2;
-        blurImage = await decode(p);
-        await File(p).delete();
+        try {
+          blurImage = await decode(p);
+        } finally {
+          await _removeExportFile(File(p));
+        }
         if (native != null) {
           native = _makeNativePlan(
             d,
@@ -2772,9 +2789,11 @@ class EditorController extends ChangeNotifier {
             height: layout.height,
             decoration: recording,
             background: backgroundPicture,
+            includePreview: qualityPercent == 100 &&
+                (requiresHdr ||
+                    !const {'sdr_jpeg', 'sdr_png', 'sdr_webp'}.contains(features?['hdrStatus'])),
             onProgress: (done, total) {
               if (_disposed) throw StateError('导出已取消');
-              _exportProgress('rendering');
             },
           );
           temp = tiledExport.manifest;
@@ -2949,8 +2968,14 @@ class EditorController extends ChangeNotifier {
         }))!,
       );
       message = '已保存 ${result['width']} × ${result['height']} 到相册';
-      if (writesDrafts && !testMode) {
-        _acceptDrafts(await _store.completeEditing());
+      if (writesDrafts && !testMode && sampleAvailable) {
+        try {
+          _acceptDrafts(await _store.completeEditing());
+        } on FileSystemException {
+          // The gallery write has committed. Retrying this photo would create
+          // a duplicate if only the local draft index failed to update.
+          message = '照片已保存，草稿更新失败';
+        }
       }
       return result;
     } finally {
@@ -2961,15 +2986,18 @@ class EditorController extends ChangeNotifier {
       full?.dispose();
       blurImage?.dispose();
       try {
-        await tiledExport?.dispose();
-        if (temp != null && await temp.exists()) await temp.delete();
-        if (hdrMask != null && await hdrMask.exists()) await hdrMask.delete();
-        if (photoBackground != null && await photoBackground.exists()) {
-          await photoBackground.delete();
+        if (tiledExport != null) {
+          try {
+            await tiledExport.dispose();
+          } on FileSystemException catch (error) {
+            debugPrint('清理导出分块失败：$error');
+          }
+        } else {
+          await _removeExportFile(temp);
         }
-        if (motionFrame != null && await motionFrame.exists()) {
-          await motionFrame.delete();
-        }
+        await _removeExportFile(hdrMask);
+        await _removeExportFile(photoBackground);
+        await _removeExportFile(motionFrame);
       } finally {
         _activeDraftResources.remove(heldResources);
         busy = false;
@@ -2977,6 +3005,15 @@ class EditorController extends ChangeNotifier {
         exportHighResolution = false;
         notifyListeners();
       }
+    }
+  }
+
+  static Future<void> _removeExportFile(File? file) async {
+    if (file == null) return;
+    try {
+      if (await file.exists()) await file.delete();
+    } on FileSystemException catch (error) {
+      debugPrint('清理导出缓存失败：$error');
     }
   }
 

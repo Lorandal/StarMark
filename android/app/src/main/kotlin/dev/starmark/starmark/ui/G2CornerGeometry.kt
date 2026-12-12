@@ -17,6 +17,14 @@ object G2CornerGeometry {
     const val EXTENSION = 1.1f
     private const val STRAIGHT_EXTENSION = .15
     private const val CIRCLE_CONTROL = .5522847498307936
+    private const val MIUIX_CONTROL = .643
+
+    // Unit-space geometry is identical at every density and during resizing.
+    // Keep just the three common immutable pieces. Short and blended joins use
+    // the original continuous calculation, without a cache per animation frame.
+    private val circularJoin = shoulder(null, 1.0)
+    private val miuixJoin = shoulder(MIUIX_CONTROL, 1.0)
+    private val miuixCenter = middleCurve(MIUIX_CONTROL, 1.0, 1.0)
 
     private fun surfaceBlend(extent: Double, halfMin: Double) =
         ((extent / halfMin - .7853982) / (1 - .7853982)).coerceIn(0.0, 1.0)
@@ -58,10 +66,10 @@ object G2CornerGeometry {
         val bottom=budget(width,c,d); val left=budget(height,d,a)
         fun control(r: Double): Double? = when (profile) {
             G2CornerProfile.Circular -> null
-            G2CornerProfile.Miuix -> .643
+            G2CornerProfile.Miuix -> MIUIX_CONTROL
             G2CornerProfile.MiuixSurface -> {
                 val blend=surfaceBlend(r, halfMin.toDouble())
-                if (blend==1.0) null else .643+(CIRCLE_CONTROL-.643)*blend
+                if (blend==1.0) null else MIUIX_CONTROL+(CIRCLE_CONTROL-MIUIX_CONTROL)*blend
             }
         }
         fun line(x: Double,y: Double) = sink.lineTo(x.toFloat(),y.toFloat())
@@ -106,25 +114,42 @@ object G2CornerGeometry {
         return Shoulder(q,b-1.5*curvature*distance.pow(3)/q.y,b)
     }
 
+    private fun join(c: Double?, scale: Double): Shoulder? = when {
+        scale <= 0.0 -> null
+        scale == 1.0 && c == null -> circularJoin
+        scale == 1.0 && c == MIUIX_CONTROL -> miuixJoin
+        else -> shoulder(c, scale)
+    }
+
+    private data class Curve(val first: Point, val second: Point, val end: Point)
+
+    private fun middleCurve(c: Double, startScale: Double, endScale: Double): Curve {
+        val t0 = .12 * startScale
+        val t1 = 1 - .12 * endScale
+        val dt = (t1 - t0) / 3
+        val end = point(c, t1)
+        return Curve(point(c, t0) + velocity(c, t0) * dt, end - velocity(c, t1) * dt, end)
+    }
+
     private fun corner(sink: G2PathSink,x: Double,y: Double,r: Double,ux: Int,uy: Int,
         c: Double?,startScale: Double,endScale: Double) {
         if (r<=0.0) return
-        fun px(p: Point)=(x+(ux*p.x-uy*p.y)*r).toFloat()
-        fun py(p: Point)=(y+(uy*p.x+ux*p.y)*r).toFloat()
-        fun cubic(a: Point,b: Point,q: Point)=sink.cubicTo(px(a),py(a),px(b),py(b),px(q),py(q))
-        val start=if(startScale>0) shoulder(c,startScale) else null
-        val end=if(endScale>0) shoulder(c,endScale) else null
-        if(start!=null) cubic(Point(start.a,0.0),Point(start.b,0.0),start.q)
+        fun px(a: Double, b: Double) = (x + (ux * a - uy * b) * r).toFloat()
+        fun py(a: Double, b: Double) = (y + (uy * a + ux * b) * r).toFloat()
+        fun cubic(ax: Double, ay: Double, bx: Double, by: Double, qx: Double, qy: Double) =
+            sink.cubicTo(px(ax, ay), py(ax, ay), px(bx, by), py(bx, by), px(qx, qy), py(qx, qy))
+        val start = join(c, startScale)
+        val end = if (startScale == endScale) start else join(c, endScale)
+        if (start != null) cubic(start.a, 0.0, start.b, 0.0, start.q.x, start.q.y)
         if(c==null) {
-            val center=Point(0.0,1.0)
-            val rotation=atan2(uy.toDouble(),ux.toDouble())*180/PI
-            sink.arcTo(px(center),py(center),r.toFloat(),(rotation-90+15*startScale).toFloat(),
+            val rotation = if (ux == -1) 180 else uy * 90
+            sink.arcTo(px(0.0, 1.0),py(0.0, 1.0),r.toFloat(),(rotation-90+15*startScale).toFloat(),
                 (90-15*startScale-15*endScale).toFloat())
         } else {
-            val t0=.12*startScale; val t1=1-.12*endScale; val dt=(t1-t0)/3
-            val p0=point(c,t0); val p1=point(c,t1)
-            cubic(p0+velocity(c,t0)*dt,p1-velocity(c,t1)*dt,p1)
+            val curve = if (c == MIUIX_CONTROL && startScale == 1.0 && endScale == 1.0) miuixCenter
+                else middleCurve(c, startScale, endScale)
+            cubic(curve.first.x, curve.first.y, curve.second.x, curve.second.y, curve.end.x, curve.end.y)
         }
-        if(end!=null) cubic(Point(1.0,1-end.b),Point(1.0,1-end.a),Point(1.0,1+STRAIGHT_EXTENSION*endScale))
+        if (end != null) cubic(1.0, 1-end.b, 1.0, 1-end.a, 1.0, 1+STRAIGHT_EXTENSION*endScale)
     }
 }

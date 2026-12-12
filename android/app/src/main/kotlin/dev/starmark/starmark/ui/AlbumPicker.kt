@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import dev.starmark.starmark.configureEdgeToEdgeWindow
 import dev.starmark.starmark.updateSystemBarAppearance
@@ -69,7 +70,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** An app-owned gallery. Only the Android permission dialog is external. */
 class AlbumPickerActivity : ComponentActivity() {
     private var access by mutableStateOf(AlbumAccess.Denied)
-    private var photos by mutableStateOf<List<AlbumPhoto>>(emptyList())
+    private var library by mutableStateOf(AlbumIndex(emptyList()))
     private var selection by mutableStateOf<List<String>>(emptyList())
     private var bucket by mutableStateOf<String?>(null)
     private var loading by mutableStateOf(true)
@@ -89,7 +90,10 @@ class AlbumPickerActivity : ComponentActivity() {
         if (currentAccess() == AlbumAccess.Denied) {
             Toast.makeText(this, "未获得照片权限，已取消导入", Toast.LENGTH_SHORT).show()
             complete(null)
-        } else refreshLibrary()
+        } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            // Results delivered while STARTED will be handled once by onResume.
+            refreshLibrary()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -107,13 +111,16 @@ class AlbumPickerActivity : ComponentActivity() {
                 val haptics = LocalHapticFeedback.current
                 val background = MiuixTheme.colorScheme.background
                 SideEffect {
-                    systemBarBackground = background.toArgb()
-                    window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(background.toArgb()))
-                    updateSystemBarAppearance(window, background.toArgb())
+                    val argb = background.toArgb()
+                    if (systemBarBackground != argb) {
+                        systemBarBackground = argb
+                        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(argb))
+                        updateSystemBarAppearance(window, argb)
+                    }
                 }
                 BackHandler { complete(null) }
                 AlbumPickerScreen(
-                    photos = photos, selection = selection, bucket = bucket, access = access,
+                    library = library, selection = selection, bucket = bucket, access = access,
                     loading = loading, complete = libraryComplete, error = error, multiple = multiple, thumbnails = thumbnails,
                     onBucket = { bucket = it }, onCancel = { complete(null) }, onRetry = ::refreshLibrary,
                     onMorePhotos = ::requestPhotoAccess,
@@ -129,7 +136,10 @@ class AlbumPickerActivity : ComponentActivity() {
                     onImport = {
                         if (currentAccess() == AlbumAccess.Denied) complete(null)
                         else {
-                            val selected = availableAlbumSelection(selection, photos.mapTo(HashSet()) { it.uri }, multiple)
+                            // The full result already reconciled restored selection and access.
+                            // While scanning only the first 80 rows are available for early import.
+                            val selected = if (libraryComplete) selection else
+                                availableAlbumSelection(selection, library.photos.mapTo(HashSet()) { it.uri }, multiple)
                             if (selected.isNotEmpty()) complete(selected.map(Uri::parse))
                         }
                     },
@@ -204,14 +214,16 @@ class AlbumPickerActivity : ComponentActivity() {
         loading = true
         libraryComplete = false
         error = null
-        photos = emptyList()
+        library = AlbumIndex(emptyList())
         thumbnails.clear()
         queryJob = lifecycleScope.launch {
             try {
                 val first = loadAlbumPage(contentResolver, signal, null, 80)
-                photos = first.photos
-                loading = false
-                val available = if (first.next == null) first.photos else withContext(Dispatchers.IO) {
+                if (first.next != null) {
+                    library = AlbumIndex(first.photos)
+                    loading = false
+                }
+                val (index, availableUris) = withContext(Dispatchers.IO) {
                     val all = LinkedHashMap<String, AlbumPhoto>()
                     first.photos.forEach { all[it.uri] = it }
                     var next = first.next
@@ -220,12 +232,12 @@ class AlbumPickerActivity : ComponentActivity() {
                         page.photos.forEach { all.putIfAbsent(it.uri, it) }
                         next = page.next
                     }
-                    all.values.toList()
+                    AlbumIndex(all.values.toList()) to all.keys
                 }
-                photos = available
+                library = index
                 libraryComplete = true
-                selection = availableAlbumSelection(selection, available.mapTo(HashSet()) { it.uri }, multiple)
-                if (bucket != null && available.none { it.bucketId == bucket }) bucket = null
+                selection = availableAlbumSelection(selection, availableUris, multiple)
+                if (bucket !in index.buckets) bucket = null
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -266,7 +278,6 @@ class AlbumPickerActivity : ComponentActivity() {
     }
 }
 
-internal data class AlbumPhoto(val uri: String, val name: String, val bucketId: String, val bucketName: String)
 internal data class AlbumSortKey(val dateAdded: Long?, val id: Long)
 private data class AlbumPage(val photos: List<AlbumPhoto>, val next: AlbumSortKey?)
 
@@ -337,14 +348,15 @@ internal class AlbumThumbnails(private val resolver: ContentResolver) {
 
 @Composable
 private fun AlbumPickerScreen(
-    photos: List<AlbumPhoto>, selection: List<String>, bucket: String?, access: AlbumAccess,
+    library: AlbumIndex, selection: List<String>, bucket: String?, access: AlbumAccess,
     loading: Boolean, complete: Boolean, error: String?, multiple: Boolean, thumbnails: AlbumThumbnails,
     onBucket: (String?) -> Unit, onSelect: (AlbumPhoto) -> Unit, onCancel: () -> Unit,
     onRetry: () -> Unit, onMorePhotos: () -> Unit, onImport: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    val albums = remember(photos) { photos.groupBy { it.bucketId } }
-    val visible = remember(photos, bucket) { if (bucket == null) photos else photos.filter { it.bucketId == bucket } }
+    val photos = library.photos
+    val albums = remember(library) { library.buckets.entries.toList() }
+    val visible = library.visible(bucket)
     ChromeOverlayHost {
     Column(Modifier.fillMaxSize().scrollBoundaryHaptics().background(colors.background).safeDrawingPadding()
         .semantics { testTagsAsResourceId = true }.testTag("screen.albumPicker")) {
@@ -366,7 +378,7 @@ private fun AlbumPickerScreen(
             modifier = Modifier.testTag("album.buckets"),
         ) {
             item(key = "all") { AlbumChip("全部照片 ${photos.size}", bucket == null) { onBucket(null) } }
-            items(albums.entries.toList(), key = { it.key }) { album ->
+            items(albums, key = { "bucket.${it.key}" }) { album ->
                 AlbumChip("${album.value.first().bucketName} ${album.value.size}", bucket == album.key) { onBucket(album.key) }
             }
         }

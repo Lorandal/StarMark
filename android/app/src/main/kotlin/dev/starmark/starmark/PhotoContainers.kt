@@ -160,9 +160,10 @@ object PhotoContainers {
      * the supplied scratch file. Pixel, XMP, ICC and auxiliary data remain from the input cover.
      */
     fun rewriteExifPreservingAuxiliary(file: File, rewrite: (File) -> Unit): Unit = guarded {
-        val info = inspect(file)
-        ensure(info.jpegEnd > 0 && info.reversible == null && info.motion == null, "EXIF update requires a freshly encoded static JPEG cover")
+        checkFile(file)
         val jpeg = readJpeg(file)
+        val info = inspect(file, jpeg)
+        ensure(info.jpegEnd > 0 && info.reversible == null && info.motion == null, "EXIF update requires a freshly encoded static JPEG cover")
         val indexes = readMpf(file, jpeg)
         for (packet in jpeg.packets) for (directory in elements(packet.document, CONTAINER, "Directory")) {
             val primary = elements(directory, CONTAINER, "Item").firstOrNull()
@@ -226,11 +227,14 @@ object PhotoContainers {
     /** Parses only the primary JPEG's metadata. Embedded originals are never searched for tags. */
     fun inspect(file: File): PhotoContainerInfo = guarded {
         checkFile(file)
-        val jpeg = readJpeg(file)
-        if (jpeg.end == 0L) return@guarded PhotoContainerInfo(null, null, 0)
+        inspect(file, readJpeg(file))
+    }
+
+    private fun inspect(file: File, jpeg: Jpeg): PhotoContainerInfo {
+        if (jpeg.end == 0L) return PhotoContainerInfo(null, null, 0)
         val motion = readMotion(file, jpeg)
         val reversible = readReversible(file, jpeg, motion)
-        PhotoContainerInfo(motion, reversible, jpeg.end)
+        return PhotoContainerInfo(motion, reversible, jpeg.end)
     }
 
     /** End of the verified still image, including its MPF-indexed HDR gainmap. */
@@ -268,11 +272,11 @@ object PhotoContainers {
             ensure(croppedVideo.canonicalFile != destination.canonicalFile, "Motion output must not replace video input")
             ByteRange(0, croppedVideo.length()).also { validateMp4(croppedVideo, it) }
         }
-        val coverInfo = inspect(cover)
-        ensure(coverInfo.motion == null && coverInfo.reversible == null, "Restored cover must be a standalone image")
         val jpeg = readJpeg(cover)
+        val coverInfo = inspect(cover, jpeg)
+        ensure(coverInfo.motion == null && coverInfo.reversible == null, "Restored cover must be a standalone image")
         val indexes = readMpf(cover, jpeg)
-        val end = validatedCoverEnd(cover)
+        val end = indexes.flatMap { it.images.drop(1) }.maxOfOrNull { it.offset + it.length } ?: jpeg.end
         ensure(end == cover.length(), "Restored cover contains unexplained trailing data")
         val gainmap = coverGainmap(cover, jpeg, end, indexes)
         val packets = jpeg.packets.filter { hasContainerMetadata(it.document) }
@@ -349,10 +353,11 @@ object PhotoContainers {
                 canonical = unpacked
                 originalInfo = inspect(canonical)
             }
-            val coverInfo = inspect(cover)
+            checkFile(cover)
+            val coverJpeg = readJpeg(cover)
+            val coverInfo = inspect(cover, coverJpeg)
             ensure(coverInfo.jpegEnd > 0, "Edited cover must be a JPEG")
             ensure(coverInfo.reversible == null, "Edited cover must be freshly encoded before packaging")
-            val coverJpeg = readJpeg(cover)
             val coverLength = coverInfo.motion?.range?.offset ?: cover.length()
             ensure(coverLength >= coverJpeg.end, "Cover data overlaps its JPEG")
             val indexes = readMpf(cover, coverJpeg)
@@ -406,8 +411,10 @@ object PhotoContainers {
                 if (motionRange != null) copyRange(motionFile, motionRange, out)
             }
             ensure(temporary.length() == outputLength, "Container length changed while writing")
-            val verified = inspect(temporary)
-            readMpf(temporary, readJpeg(temporary)) // Re-read patched sizes, ranges, and actual SOIs.
+            checkFile(temporary)
+            val verifiedJpeg = readJpeg(temporary)
+            val verified = inspect(temporary, verifiedJpeg)
+            readMpf(temporary, verifiedJpeg) // Re-read patched sizes, ranges, and actual SOIs.
             if (motion != null) {
                 ensure(hash(motionFile, motionRange!!).contentEquals(hash(temporary, verified.motion!!.range)), "Motion video changed while writing")
             }
@@ -674,13 +681,60 @@ object PhotoContainers {
         }
     }
 
+    /** A bounded view of one JPEG. Search compressed scans in memory rather than calling
+     * BufferedInputStream.read() for every byte. Never read into the next MPF image. */
+    private class JpegReader(private val input: InputStream, start: Long, private val end: Long) {
+        private val bytes = ByteArray(minOf(end - start, 64 * 1024L).toInt())
+        private var index = 0
+        private var limit = 0
+        private var blockStart = start
+        val position: Long get() = blockStart + index
+
+        private fun refill() {
+            blockStart += limit
+            val count = minOf(end - blockStart, bytes.size.toLong()).toInt()
+            ensure(count > 0, "Truncated JPEG")
+            limit = input.read(bytes, 0, count)
+            ensure(limit > 0, "Truncated JPEG")
+            index = 0
+        }
+
+        fun byte(): Int {
+            if (index == limit) refill()
+            return bytes[index++].toInt() and 255
+        }
+
+        fun skipScanData() {
+            while (true) {
+                var cursor = index
+                while (cursor < limit && bytes[cursor] != 0xff.toByte()) cursor++
+                index = cursor
+                if (index < limit) return
+                refill()
+            }
+        }
+
+        fun payload(size: Int): ByteArray {
+            val result = ByteArray(size)
+            var copied = 0
+            while (copied < size) {
+                if (index == limit) refill()
+                val count = minOf(limit - index, size - copied)
+                bytes.copyInto(result, copied, index, index + count)
+                index += count
+                copied += count
+            }
+            return result
+        }
+    }
+
     private fun readJpeg(file: File, offset: Long = 0, length: Long = file.length() - offset): Jpeg {
         ensure(offset >= 0 && length >= 2 && offset <= file.length() && length <= file.length() - offset, "Invalid JPEG range")
         val end = offset + length
-        file.inputStream().buffered(64 * 1024).use { input ->
-            ensure(input.skip(offset) == offset, "Cannot seek JPEG range")
-            if (input.read() != 0xff || input.read() != 0xd8) return Jpeg(0, emptyList())
-            var position = offset + 2
+        file.inputStream().use { stream ->
+            if (offset > 0) stream.channel.position(offset)
+            val input = JpegReader(stream, offset, end)
+            if (input.byte() != 0xff || input.byte() != 0xd8) return Jpeg(0, emptyList())
             var segments = 0
             var metadataBytes = 0L
             var xmpBytes = 0L
@@ -691,39 +745,25 @@ object PhotoContainers {
             val exifs = mutableListOf<ByteRange>()
             val isoGainmaps = mutableListOf<ByteRange>()
             var supportedIsoGainmapVersion = false
-            fun byte(): Int {
-                ensure(position < end, "Truncated JPEG")
-                val value = input.read()
-                ensure(value >= 0, "Truncated JPEG")
-                position++
-                return value
-            }
             while (true) {
-                var value = byte()
-                if (inScan && value != 0xff) continue
+                if (inScan) input.skipScanData()
+                var value = input.byte()
                 ensure(value == 0xff, "Invalid JPEG marker")
-                var markerStart = position - 1
-                do { value = byte(); if (value == 0xff) markerStart++ } while (value == 0xff)
+                var markerStart = input.position - 1
+                do { value = input.byte(); if (value == 0xff) markerStart++ } while (value == 0xff)
                 if (inScan && (value == 0 || value in 0xd0..0xd7)) continue
                 ensure(value != 0 && value != 0xd8, "Unexpected JPEG marker")
                 if (value == 0xd9) {
                     ensure(hasDimensions, "JPEG has no valid dimensions")
-                    return Jpeg(position, packets, mpfs, exifs, isoGainmaps, supportedIsoGainmapVersion)
+                    return Jpeg(input.position, packets, mpfs, exifs, isoGainmaps, supportedIsoGainmapVersion)
                 }
                 ensure(++segments <= 4096, "Too many JPEG segments")
                 ensure(value !in 0xd0..0xd7 && value != 1, "Unexpected standalone JPEG marker")
-                val length = (byte() shl 8) or byte()
-                ensure(length >= 2 && length - 2 <= end - position, "Invalid JPEG segment length")
+                val length = (input.byte() shl 8) or input.byte()
+                ensure(length >= 2 && length - 2 <= end - input.position, "Invalid JPEG segment length")
                 metadataBytes += length
                 ensure(metadataBytes <= 16 * 1024 * 1024, "JPEG metadata exceeds limit")
-                val payload = ByteArray(length - 2)
-                var consumed = 0
-                while (consumed < payload.size) {
-                    val read = input.read(payload, consumed, payload.size - consumed)
-                    ensure(read > 0, "Truncated JPEG segment")
-                    consumed += read
-                    position += read
-                }
+                val payload = input.payload(length - 2)
                 if (value in setOf(0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf)) {
                     ensure(payload.size >= 6, "Truncated JPEG dimensions")
                     val height = ((payload[1].toInt() and 255) shl 8) or (payload[2].toInt() and 255)

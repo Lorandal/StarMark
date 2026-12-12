@@ -75,7 +75,7 @@ class ModelLockupAssets {
 
   final Map<String, _Mark> _pictures;
   final Map<String, ModelLockup?> _plans = {};
-  final List<TextPainter> _textPainters = [];
+  final _textPainters = _LockupTextCache();
   final _VectorMaskCache _vectorMasks = _VectorMaskCache();
   bool _disposed = false;
   int _references = 1;
@@ -93,6 +93,12 @@ class ModelLockupAssets {
 
   @visibleForTesting
   int get debugRasterMaskCount => _vectorMasks._entries.length;
+
+  @visibleForTesting
+  int get debugPlanCount => _plans.length;
+
+  @visibleForTesting
+  int get debugTextPainterCount => _textPainters._entries.length;
 
   /// The half-peak bounds exclude soft shadows and transparent padding. The
   /// vertical center of mass counts each painted row by its alpha coverage.
@@ -200,7 +206,11 @@ class ModelLockupAssets {
       redmiFamily,
       xiaomiFamily,
     ]);
-    if (_plans.containsKey(cacheKey)) return _plans[cacheKey];
+    if (_plans.containsKey(cacheKey)) {
+      final hit = _plans.remove(cacheKey);
+      return _plans[cacheKey] = hit;
+    }
+    if (_plans.length >= 64) _plans.remove(_plans.keys.first);
     return _plans[cacheKey] = _compose(
       metadata.make,
       model,
@@ -260,8 +270,8 @@ class ModelLockupAssets {
     final textFallback = brand == 'REDMI' || warnings.isNotEmpty;
     if (textFallback) {
       final redmi = brand == 'REDMI';
-      final text = TextPainter(
-        text: TextSpan(
+      final text = _textPainters.get(
+        TextSpan(
           text: tail,
           style: TextStyle(
             fontFamily: redmi ? redmiFamily : xiaomiFamily,
@@ -274,10 +284,8 @@ class ModelLockupAssets {
             color: Colors.white,
           ),
         ),
-        textDirection: TextDirection.ltr,
-        maxLines: 1,
-      )..layout();
-      _textPainters.add(text);
+        Colors.white,
+      );
       pieces.add(
         _Piece.text(
           tail,
@@ -338,6 +346,7 @@ class ModelLockupAssets {
       pieces,
       List.unmodifiable(warnings),
       _vectorMasks,
+      _textPainters,
     );
   }
 
@@ -445,16 +454,41 @@ class ModelLockupAssets {
     if (--_references > 0) return;
     _disposed = true;
     _vectorMasks.dispose();
-    for (final plan in _plans.values) {
-      plan?._disposeTextColors();
-    }
-    for (final text in _textPainters) {
-      text.dispose();
-    }
+    _textPainters.dispose();
     for (final picture in _pictures.values) {
       picture.picture.picture.dispose();
     }
     _plans.clear();
+  }
+}
+
+/// Color drags and free-form model edits can produce unbounded combinations.
+/// Plans retain immutable spans, so even an evicted plan can be painted again.
+class _LockupTextCache {
+  final _entries = <(TextSpan, Color), TextPainter>{};
+
+  TextPainter get(TextSpan span, Color color) {
+    final key = (span, color);
+    final cached = _entries.remove(key);
+    if (cached != null) return _entries[key] = cached;
+    if (_entries.length >= 32) _entries.remove(_entries.keys.first)!.dispose();
+    return _entries[key] = TextPainter(
+      text: span.style!.color == color
+          ? span
+          : TextSpan(
+              text: span.text,
+              style: span.style!.copyWith(color: color),
+            ),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+  }
+
+  void dispose() {
+    for (final painter in _entries.values) {
+      painter.dispose();
+    }
+    _entries.clear();
   }
 }
 
@@ -470,9 +504,8 @@ class _Piece {
   final String key;
   final _Kind kind;
   final vg.PictureInfo? svg;
-  final TextPainter? text;
+  final TextSpan? text;
   final Offset textPaintOffset;
-  final Map<int, TextPainter> _textColors = {};
   final Size naturalSize;
   Size size = Size.zero;
   Offset offset = Offset.zero;
@@ -484,26 +517,13 @@ class _Piece {
   _Piece.text(this.key, TextPainter painter, {required double baseline})
     : kind = _Kind.word,
       svg = null,
-      text = painter,
+      text = painter.text as TextSpan,
       textPaintOffset = Offset(
         0,
         baseline -
             painter.computeDistanceToActualBaseline(TextBaseline.alphabetic),
       ),
       naturalSize = Size(painter.width, 80);
-
-  TextPainter textFor(Color color) =>
-      _textColors.putIfAbsent(color.toARGB32(), () {
-        final span = text!.text! as TextSpan;
-        return TextPainter(
-          text: TextSpan(
-            text: span.text,
-            style: span.style!.copyWith(color: color),
-          ),
-          textDirection: TextDirection.ltr,
-          maxLines: 1,
-        )..layout();
-      });
 }
 
 /// A measured baseline-coordinate plan shared by preview and original export.
@@ -512,14 +532,32 @@ class ModelLockup {
   final List<String> warnings;
   final List<_Piece> _pieces;
   final _VectorMaskCache _vectorMasks;
+  final _LockupTextCache? _textPainters;
+  late final Rect? _vectorBounds = _measureVectorBounds();
   final void Function(Canvas, Rect)? _catalogPaint;
-  ModelLockup._(this.size, this._pieces, this.warnings, this._vectorMasks)
-    : _catalogPaint = null;
+  ModelLockup._(
+    this.size,
+    this._pieces,
+    this.warnings,
+    this._vectorMasks,
+    this._textPainters,
+  ) : _catalogPaint = null;
   ModelLockup.catalog(this.size, void Function(Canvas, Rect) paint)
     : _catalogPaint = paint,
       _pieces = [],
       warnings = [],
+      _textPainters = null,
       _vectorMasks = _VectorMaskCache();
+
+  Rect? _measureVectorBounds() {
+    Rect? result;
+    for (final piece in _pieces) {
+      if (piece.svg == null) continue;
+      final bounds = piece.offset & piece.size;
+      result = result?.expandToInclude(bounds) ?? bounds;
+    }
+    return result;
+  }
 
   void paint(Canvas canvas, Rect rect, Color color, {double pixelRatio = 1}) {
     if (size.isEmpty || rect.isEmpty || color.a == 0) return;
@@ -535,7 +573,7 @@ class ModelLockup {
         rect.top + (rect.height - size.height * scale) / 2,
       );
       canvas.scale(scale);
-      if (_pieces.any((piece) => piece.svg != null)) {
+      if (_vectorBounds != null) {
         var paintedMask = false;
         try {
           final transform = canvas.getTransform();
@@ -602,8 +640,8 @@ class ModelLockup {
       }
       for (final piece in _pieces) {
         if (piece.text == null) continue;
-        piece
-            .textFor(color)
+        _textPainters!
+            .get(piece.text!, color)
             .paint(canvas, piece.offset + piece.textPaintOffset);
       }
     } finally {
@@ -622,14 +660,6 @@ class ModelLockup {
       );
       canvas.drawPicture(piece.svg!.picture);
       canvas.restore();
-    }
-  }
-
-  void _disposeTextColors() {
-    for (final piece in _pieces) {
-      for (final painter in piece._textColors.values) {
-        painter.dispose();
-      }
     }
   }
 }
@@ -674,11 +704,7 @@ class _VectorMaskCache {
         (a * d - b * c).abs() < 1e-12) {
       return null;
     }
-    Rect? local;
-    for (final piece in plan._pieces.where((p) => p.svg != null)) {
-      final bounds = piece.offset & piece.size;
-      local = local?.expandToInclude(bounds) ?? bounds;
-    }
+    final local = plan._vectorBounds;
     if (local == null || local.isEmpty) return null;
     final corners =
         [local.topLeft, local.topRight, local.bottomLeft, local.bottomRight]

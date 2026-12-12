@@ -17,6 +17,8 @@ class BatchPhotoSession {
   EditDocument? defaultDesign;
   Future<void> _writes = Future.value();
   int _checkpoint = 0;
+  int _nextCheckpoint = 1;
+  bool _preserveBackup = false;
 
   void removeSelected() {
     photos.removeWhere((p) => selected.contains(p.id));
@@ -61,15 +63,25 @@ class BatchPhotoSession {
         final data = jsonDecode(await candidate.readAsString()) as Map;
         if (data['version'] != 1) throw const FormatException('未知批量任务版本');
         final loaded = BatchPhotoSession();
+        loaded.lastPhoto = data['lastPhoto'] as String?;
+        loaded.expanded = data['expanded'] != false;
+        loaded.defaultDesign = data['defaultDesign'] == null
+            ? null
+            : EditDocument.fromJson(data['defaultDesign']);
         for (final item in data['items'] as List) {
           final photo = PhotoAsset.fromJson(
             item['photo'] as Map<String, dynamic>,
           );
+          if (photo.id.isEmpty || loaded.histories.containsKey(photo.id)) {
+            throw const FormatException('无效或重复的批量照片 ID');
+          }
           loaded.photos.add(photo);
           if (item['selected'] == true) loaded.selected.add(photo.id);
-          if (item['history'] != null) {
-            loaded.histories[photo.id] = EditHistory.fromJson(item['history']);
-          }
+          loaded.histories[photo.id] = item['history'] == null
+              ? EditHistory(
+                  loaded.defaultDesign ?? const EditDocument(enabled: false),
+                )
+              : EditHistory.fromJson(item['history']);
           if (item['content'] != null) {
             loaded.pendingContent[photo.id] =
                 item['content'] as Map<String, dynamic>;
@@ -81,20 +93,25 @@ class BatchPhotoSession {
             }
           }
         }
-        final design = data['defaultDesign'] == null
-            ? null
-            : EditDocument.fromJson(data['defaultDesign']);
         final checkpoint = (data['checkpoint'] as int?) ?? 0;
+        var nextCheckpoint = checkpoint + 1;
         final journal = File('${file.path}.results');
         if (await journal.exists()) {
-          final ids = loaded.photos.map((p) => p.id).toSet();
-          final lines = await journal.readAsString(encoding: const Utf8Codec(allowMalformed: true));
+          final lines = await journal.readAsString(
+            encoding: const Utf8Codec(allowMalformed: true),
+          );
           for (final line in const LineSplitter().convert(lines)) {
             if (line.isEmpty) continue;
             try {
               final entry = jsonDecode(line);
-              if (entry is! Map || entry['checkpoint'] != checkpoint ||
-                  !ids.contains(entry['id'])) {
+              if (entry is! Map) continue;
+              // A discarded primary can own a newer journal. Never reuse its
+              // generation, even if power fails before we can delete that log.
+              final generation = entry['checkpoint'];
+              if (generation is! int) continue;
+              if (generation >= nextCheckpoint) nextCheckpoint = generation + 1;
+              if (generation != checkpoint ||
+                  !loaded.histories.containsKey(entry['id'])) {
                 continue;
               }
               final id = entry['id'] as String;
@@ -111,16 +128,32 @@ class BatchPhotoSession {
             }
           }
         }
+        // Commit only a fully parsed candidate. A rejected primary must never
+        // leave a partial selection or history in the recovered backup.
         _checkpoint = checkpoint;
-        photos.addAll(loaded.photos);
-        selected.addAll(loaded.selected);
-        histories.addAll(loaded.histories);
-        pendingContent.addAll(loaded.pendingContent);
-        results.addAll(loaded.results);
-        failureReasons.addAll(loaded.failureReasons);
-        expanded = data['expanded'] != false;
-        lastPhoto = data['lastPhoto'] as String?;
-        defaultDesign = design;
+        _nextCheckpoint = nextCheckpoint;
+        _preserveBackup = candidate.path != file.path;
+        photos
+          ..clear()
+          ..addAll(loaded.photos);
+        selected
+          ..clear()
+          ..addAll(loaded.selected);
+        histories
+          ..clear()
+          ..addAll(loaded.histories);
+        pendingContent
+          ..clear()
+          ..addAll(loaded.pendingContent);
+        results
+          ..clear()
+          ..addAll(loaded.results);
+        failureReasons
+          ..clear()
+          ..addAll(loaded.failureReasons);
+        expanded = loaded.expanded;
+        lastPhoto = loaded.lastPhoto;
+        defaultDesign = loaded.defaultDesign;
         return;
       } catch (error) {
         failure = error;
@@ -134,11 +167,19 @@ class BatchPhotoSession {
     final job = _writes.then((_) async {
       final file = File('${directory.path}/batch-session.json');
       final temp = File('${file.path}.tmp');
-      final next = _checkpoint + 1;
-      await temp.writeAsString(jsonEncode({...toJson(), 'checkpoint': next}), flush: true);
-      if (await file.exists()) await file.rename('${file.path}.bak');
+      final next = _nextCheckpoint;
+      await temp.writeAsString(
+        jsonEncode({...toJson(), 'checkpoint': next}),
+        flush: true,
+      );
+      // Never rotate a rejected primary over the only readable snapshot.
+      if (!_preserveBackup && await file.exists()) {
+        await file.rename('${file.path}.bak');
+      }
       await temp.rename(file.path);
       _checkpoint = next;
+      _nextCheckpoint = next + 1;
+      _preserveBackup = false;
       final journal = File('${file.path}.results');
       if (await journal.exists()) await journal.delete();
     });

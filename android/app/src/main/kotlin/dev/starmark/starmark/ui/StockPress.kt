@@ -33,21 +33,35 @@ internal fun Modifier.stockPress(
 ): Modifier {
     val pressed by interactionSource.collectIsPressedAsState()
     val reduceMotion = LocalStarMarkEffects.current.reduceMotion
-    val dark = MiuixTheme.colorScheme.background.luminance() < .5f
+    val row = kind == StockPressKind.Row
+    val dark = row && MiuixTheme.colorScheme.background.luminance() < .5f
     val density = LocalDensity.current.density
     var maxSizePx by remember { mutableFloatStateOf(0f) }
-    val target = stockPressTarget(kind, maxSizePx / density, dark, pressed, enabled, reduceMotion)
+    // Measuring a newly visible tile should not recompose it while idle.
+    val sizeDp = if (!row && pressed) maxSizePx / density else 0f
+    val target = stockPressTarget(kind, sizeDp, dark, pressed, enabled, reduceMotion)
     val profile = stockPressSpring(pressed)
     val animation = if (reduceMotion || !enabled) snap<Float>() else spring(
         dampingRatio = profile.damping,
         stiffness = profile.stiffness,
         visibilityThreshold = .0001f,
     )
-    // animateFloatAsState retains the spring's velocity when a press reverses in flight.
-    val scale by animateFloatAsState(target.scale, animationSpec = animation, label = "stockPressScale")
-    val tintAlpha by animateFloatAsState(target.tint.alpha, animationSpec = animation, label = "stockPressTint")
-    val tint = stockPressTint(kind, dark)
     val animated = !reduceMotion && enabled
+    // Rows only tint. Banners and tiles only scale. Each observes one spring
+    // and retains its velocity when the press reverses in flight.
+    if (row) {
+        val tintAlpha by animateFloatAsState(target.tint.alpha, animationSpec = animation, label = "stockPressTint")
+        val tint = stockPressTint(kind, dark)
+        return this.drawWithContent {
+            drawContent()
+            val visibleAlpha = if (animated) tintAlpha.coerceIn(0f, tint.alpha) else 0f
+            if (visibleAlpha > 0f) drawRect(tint.copy(alpha = visibleAlpha))
+        }.semantics {
+            this[StockPressScaleKey] = 1f
+            this[StockPressTintKey] = if (animated) tintAlpha.coerceIn(0f, tint.alpha) else 0f
+        }
+    }
+    val scale by animateFloatAsState(target.scale, animationSpec = animation, label = "stockPressScale")
     return this
         .onSizeChanged { maxSizePx = max(it.width, it.height).toFloat() }
         .graphicsLayer {
@@ -55,13 +69,8 @@ internal fun Modifier.stockPress(
             scaleX = factor
             scaleY = factor
         }
-        .drawWithContent {
-            drawContent()
-            val visibleAlpha = if (animated) tintAlpha.coerceIn(0f, tint.alpha) else 0f
-            if (visibleAlpha > 0f) drawRect(tint.copy(alpha = visibleAlpha))
-        }
         .semantics {
             this[StockPressScaleKey] = if (animated) scale else 1f
-            this[StockPressTintKey] = if (animated) tintAlpha.coerceIn(0f, tint.alpha) else 0f
+            this[StockPressTintKey] = 0f
         }
 }

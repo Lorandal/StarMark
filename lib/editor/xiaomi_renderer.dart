@@ -311,14 +311,8 @@ class XiaomiRenderPlan {
 
     void local(_Node node, Offset Function(Offset) parent) {
       if (!node.visible || node.source) return;
-      Offset transform(Offset point) => parent(
-        node.inkOffset +
-            switch (node.degree) {
-              90 => Offset(node.size.width - point.dy, point.dx),
-              270 => Offset(point.dy, node.size.height - point.dx),
-              _ => point,
-            },
-      );
+      Offset transform(Offset point) =>
+          parent(node.inkOffset + node.rotateLocal(point));
       final text = node.text;
       if (text != null) {
         final placement = _builder.textPlacement(node);
@@ -645,12 +639,24 @@ class XiaomiRenderPlan {
       photo.height.toDouble(),
     );
     final visibleTexts = <String, String>{};
-    void inspect(_Node n) {
+    void inspect(_Node n, [Offset Function(Offset)? toCanvas]) {
       if (!n.visible) return;
-      bounds[n.id] = n.origin & n.size;
+      // The node's size includes its own rotation. Its children are still in
+      // unrotated layout coordinates, including nested 90° / 270° slots.
+      final box = n.origin & n.size;
+      bounds[n.id] = toCanvas == null
+          ? box
+          : Rect.fromPoints(toCanvas(box.topLeft), toCanvas(box.bottomRight));
       if (n.text != null) visibleTexts[n.id] = n.text!.text!.toPlainText();
+      var childToCanvas = toCanvas;
+      if (n.degree != 0 && n.children.isNotEmpty) {
+        childToCanvas = (point) {
+          final rotated = n.origin + n.rotateLocal(point - n.origin);
+          return toCanvas?.call(rotated) ?? rotated;
+        };
+      }
       for (final c in n.children) {
-        inspect(c);
+        inspect(c, childToCanvas);
       }
     }
 
@@ -777,6 +783,9 @@ class _Node {
   final List<_Node> children;
   bool visible = true, containsSource = false;
   Size size = Size.zero, unrotated = Size.zero;
+  Size? measuredSpace;
+  ({_Node node, double width})? measuredLimit;
+  ({Offset origin, double horizontalScale})? placement;
   Offset origin = Offset.zero, local = Offset.zero;
   Offset inkOffset = Offset.zero;
   TextPainter? text;
@@ -807,8 +816,13 @@ class _Node {
   bool get source =>
       type == 'ImageView' &&
       (id == 'src_image_view' || json['path'] == 'source_image');
-  int get degree => _number(json['degree']).toInt();
-  String get orientation => '${json['orientation'] ?? 'none'}';
+  late final int degree = _number(json['degree']).toInt();
+  Offset rotateLocal(Offset point) => switch (degree) {
+    90 => Offset(size.width - point.dy, point.dx),
+    270 => Offset(point.dy, size.height - point.dx),
+    _ => point,
+  };
+  late final String orientation = '${json['orientation'] ?? 'none'}';
 }
 
 class _Builder {
@@ -1201,6 +1215,10 @@ class _Builder {
           ..lockupColor = options['textColor'] is num
               ? Color((options['textColor'] as num).toInt())
               : color('${f['color'] ?? '#FF000000'}');
+    for (final model in models) {
+      model.text?.dispose();
+      if (!identical(model.text, model.metricText)) model.metricText?.dispose();
+    }
     group.children.removeWhere(matched.contains);
     group.children.insert(insertion, replacement);
   }
@@ -1733,6 +1751,11 @@ class _Builder {
       n.unrotated = n.size;
       return;
     }
+    // The final match_parent pass often receives exactly the first pass's
+    // constraints. Re-entering an unchanged subtree doubles work at each level.
+    if (n.measuredSpace == available && n.measuredLimit == childLimit) return;
+    n.measuredSpace = available;
+    n.measuredLimit = childLimit;
     // Constraints arrive in the parent's coordinate system. A rotated strip's
     // text runs along the parent's height, not its narrow physical width.
     if (n.degree == 90 || n.degree == 270) {
@@ -2336,6 +2359,9 @@ class _Builder {
   }
 
   ({Offset origin, double horizontalScale}) textPlacement(_Node n) {
+    // Placement is local to this immutable measured plan. Reuse it for bounds,
+    // preview, the export recording and the HDR coverage mask.
+    if (n.placement case final cached?) return cached;
     final text = n.text!, metric = n.metricText!;
     // OEM on0.m gives its inner text gravity 48 (horizontal + vertical center).
     // The JSON layout_gravity only positions that enclosing rectangle.
@@ -2345,11 +2371,14 @@ class _Builder {
     final horizontalScale = text.width > 0
         ? math.min(1.0, metric.width / text.width)
         : 1.0;
-    final referenceBaseline =
-        metric.computeLineMetrics().firstOrNull?.baseline ?? 0;
-    final selectedBaseline =
-        text.computeLineMetrics().firstOrNull?.baseline ?? 0;
-    return (
+    final shared = identical(metric, text);
+    final referenceBaseline = shared
+        ? 0.0
+        : metric.computeLineMetrics().firstOrNull?.baseline ?? 0;
+    final selectedBaseline = shared
+        ? 0.0
+        : text.computeLineMetrics().firstOrNull?.baseline ?? 0;
+    return n.placement = (
       origin: Offset(
         align(gravity, true, n.unrotated.width - text.width * horizontalScale),
         align(gravity, false, n.unrotated.height - metric.height) +

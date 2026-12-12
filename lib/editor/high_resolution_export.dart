@@ -31,6 +31,7 @@ class TiledDecorationExport {
     required int height,
     required ui.Picture decoration,
     ui.Picture? background,
+    bool includePreview = true,
     void Function(int done, int total)? onProgress,
   }) async {
     if (width <= 0 ||
@@ -84,8 +85,6 @@ class TiledDecorationExport {
               if (transparentTiles[(w, h)] == encoded) 'transparent': true,
             });
             onProgress?.call(++done, total);
-            // Allow input, progress and cancellation to run between raster jobs.
-            await Future<void>.delayed(Duration.zero);
           }
         }
         return rows;
@@ -116,8 +115,9 @@ class TiledDecorationExport {
           'tileHeight': tileHeight,
           'tiles': decorationTiles,
           'backgroundTiles': ?backgroundTiles,
-          'previewPath': await preview(decoration, 'decoration'),
-          if (background != null)
+          if (includePreview)
+            'previewPath': await preview(decoration, 'decoration'),
+          if (includePreview && background != null)
             'backgroundPreviewPath': await preview(background, 'background'),
         }),
       );
@@ -163,11 +163,22 @@ class TiledDecorationExport {
   static Future<bool> _isTransparent(ui.Image image) async {
     final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
     if (bytes == null) throw StateError('导出像素读取失败');
-    final pixels = bytes.buffer.asUint32List(
-      bytes.offsetInBytes,
-      bytes.lengthInBytes ~/ 4,
-    );
-    return pixels.every((pixel) => pixel == 0);
+    // Read two RGBA pixels at a time, including the tail of odd edge tiles.
+    var offset = 0;
+    if (bytes.offsetInBytes % 8 == 0) {
+      final pairs = bytes.buffer.asUint64List(
+        bytes.offsetInBytes,
+        bytes.lengthInBytes ~/ 8,
+      );
+      for (var i = 0; i < pairs.length; i++) {
+        if (pairs[i] != 0) return false;
+      }
+      offset = pairs.lengthInBytes;
+    }
+    for (; offset < bytes.lengthInBytes; offset++) {
+      if (bytes.getUint8(offset) != 0) return false;
+    }
+    return true;
   }
 
   Future<void> dispose() async {

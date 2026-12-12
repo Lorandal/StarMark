@@ -2,6 +2,14 @@ package dev.starmark.starmark.ui
 
 internal enum class AlbumAccess { Full, Limited, Denied }
 
+internal data class AlbumPhoto(val uri: String, val name: String, val bucketId: String, val bucketName: String)
+
+/** Built once per query on the worker that reads MediaStore, in provider order. */
+internal class AlbumIndex(val photos: List<AlbumPhoto>) {
+    val buckets = photos.groupBy { it.bucketId }
+    fun visible(bucket: String?): List<AlbumPhoto> = if (bucket == null) photos else buckets[bucket].orEmpty()
+}
+
 internal fun shouldRequestMediaLocation(sdk: Int, granted: Boolean, alreadyRequested: Boolean): Boolean =
     sdk >= 29 && !granted && !alreadyRequested
 
