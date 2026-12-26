@@ -52,6 +52,24 @@ class NativeUiBridge extends ChangeNotifier {
   AvailableAppUpdate? _availableUpdate;
   EditorController? _templateEditor;
   EditorController get editor => _templateEditor ?? _batchEditor ?? photoEditor;
+  bool get motionPreviewActive =>
+      _page == 'editor' || _page == 'templateEditor';
+  bool get motionEnabled =>
+      editor.nativePlan?.motion?.manualOnly != true ||
+      editor.document.xiaomiOptions['motionEnabled'] == true;
+  void enableManualMotion() {
+    if (motionEnabled || editor.busy) return;
+    final doc = editor.document;
+    editor.apply(
+      doc.copyWith(
+        xiaomiOptions: {...doc.xiaomiOptions, 'motionEnabled': true},
+      ),
+      '播放动态水印',
+      remember: false,
+    );
+    publish();
+  }
+
   StylePreset? _editingTemplate;
   String? _initialTemplate;
   bool _openingTemplate = false;
@@ -213,6 +231,7 @@ class NativeUiBridge extends ChangeNotifier {
   _ShareChoice? _shareChoice;
   bool _statePending = false, _stateScheduled = false, _stateSending = false;
   bool _batchRunning = false, _cancelled = false;
+  String? _batchResultMessage;
   _PhotoExportDialog? _exportDialog;
   bool _privacyPrompt = false;
   int _exportDialogId = 0;
@@ -488,6 +507,7 @@ class NativeUiBridge extends ChangeNotifier {
         'failed': _failed,
         'running': _batchRunning,
         'cancelled': _cancelled,
+        'resultMessage': _batchResultMessage,
       },
       'settings': Map<String, dynamic>.from(_settings),
     };
@@ -1263,10 +1283,10 @@ class NativeUiBridge extends ChangeNotifier {
     _openingUpdate = true;
     publish();
     try {
-      // The command carries no URL: only the checked, currently offered asset
-      // can reach the browser after the user confirms this dialog.
+      // Only the release selected by the checker can reach the downloader.
       await NativeBridge.call<void>('app.openUpdate', {
         'url': update.downloadUrl.toString(),
+        'versionName': update.versionName,
       });
       if (!_disposed && identical(_availableUpdate, update)) {
         _availableUpdate = null;
@@ -2656,6 +2676,7 @@ class NativeUiBridge extends ChangeNotifier {
     _total = request.items.length;
     _cancelled = false;
     _batchRunning = true;
+    _batchResultMessage = null;
     String? interrupted;
     publish();
     try {
@@ -2681,7 +2702,7 @@ class NativeUiBridge extends ChangeNotifier {
     } finally {
       _batchRunning = false;
       final succeeded = _completed - _failed;
-      _message = interrupted ??
+      _message = _batchResultMessage = interrupted ??
           '${_cancelled ? '已停止，' : ''}已保存 $succeeded 张照片${_failed > 0 ? '，$_failed 张失败' : ''}';
       _messageId++;
       publish();
@@ -2690,6 +2711,7 @@ class NativeUiBridge extends ChangeNotifier {
 
   static String _batchFailureReason(Object error) {
     final detail = _errorText(error).toLowerCase();
+    if (detail.contains('动态水印')) return '动态水印导出失败，请选择静态照片导出后重试';
     final code = error is PlatformException ? error.code : '';
     if (detail.contains('enospc') || detail.contains('no space left') ||
         detail.contains('空间不足') ||

@@ -2,10 +2,10 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:watermark_engine/watermark_engine.dart';
 import 'editor/editor_controller.dart';
-import 'editor/watermark_renderer.dart';
+import 'ui/motion_preview.dart';
 import 'ui/native_ui_bridge.dart';
 
-/// Flutter renders the photo surface; all application UI lives in Compose Miuix.
+/// Flutter owns the photo surface and its playback controls under Compose.
 class StarMarkApp extends StatefulWidget {
   final bool testMode;
   final EditorController? controller;
@@ -158,15 +158,24 @@ class _StarMarkAppState extends State<StarMarkApp> with WidgetsBindingObserver {
                       editor.cancel();
                     }
                   },
-                  child: CustomPaint(
-                    painter: WatermarkPainter(
-                      editor.renderDocument,
-                      editor.renderAsset,
-                      resources,
-                      original: _original,
-                      pixelRatio: View.of(context).devicePixelRatio,
-                    ),
-                    child: const SizedBox.expand(),
+                  child: MotionPreview(
+                    key: ValueKey((
+                      editor.renderAsset.id,
+                      editor.renderAsset.path,
+                    )),
+                    document: editor.renderDocument,
+                    asset: editor.renderAsset,
+                    resources: resources,
+                    layout: layout,
+                    original: _original,
+                    // Give the export decoder exclusive access to scarce
+                    // hardware codecs and release the preview atlas cache.
+                    active:
+                        bridge.motionPreviewActive &&
+                        editor.exportStage == null,
+                    busy: bridge.busy,
+                    enabled: bridge.motionEnabled,
+                    enableManualMotion: bridge.enableManualMotion,
                   ),
                 ),
               ),

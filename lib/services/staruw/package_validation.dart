@@ -2,12 +2,14 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'contract.dart';
+import 'motion.dart';
 import 'font_file.dart';
 import '../../editor/xiaomi_capabilities.dart';
 import '../../editor/xiaomi_background_choices.dart';
 import '../../editor/region_replacements.dart';
 
 const staruwCapabilities = <String>{
+  motionCapability,
   'scene.core.v1',
   'xiaomi.layout.v1',
   'starmark.xiaomi.v1',
@@ -204,6 +206,16 @@ class StaruwPackageValidator {
     );
     _resources();
     _source();
+    if (u['extensions']?[motionCapability] != null ||
+        requires.contains(motionCapability)) {
+      staruwNeed(
+        u['render']['engine'] == 'xiaomi' &&
+            u['extensions']?[motionCapability] != null &&
+            MotionAssets.parse(config, files) != null,
+        'E_RESOURCE',
+        '动态水印缺少动画配置',
+      );
+    }
     _fontAndCatalogs();
     if (u['render']['engine'] == 'scene') {
       _scene();

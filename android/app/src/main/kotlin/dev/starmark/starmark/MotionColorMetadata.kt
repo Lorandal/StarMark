@@ -3,16 +3,20 @@ package dev.starmark.starmark
 import java.io.File
 import java.io.RandomAccessFile
 
-/** Preserve Display-P3/sRGB RGB coordinates through the SDR, geometry-only Media3 path.
+/** Preserve Display-P3/sRGB RGB coordinates through the SDR Media3 path.
  * Media3's ColorInfo has no P3 enum. Its SDR texture path preserves those RGB coordinates,
  * but the muxer labels them BT.709. Keep the encoder's YUV matrix/range and restore only
- * the RGB primaries/transfer, consistently in nclx and HEVC SPS. Never applied to HDR or overlays.
+ * the RGB primaries/transfer, consistently in nclx and HEVC SPS. Overlays must be in P3 too.
  */
 internal object MotionColorMetadata {
     private data class Entry(val bytes: ByteArray, val fileOffset: Long, val color: Int, val hvcc: Int)
+    fun isDisplayP3(source: File): Boolean {
+        val original = entry(source, sourceOnly = true) ?: return false
+        return u16(original.bytes, original.color) == 12 && u16(original.bytes, original.color + 2) == 13
+    }
+
     fun restoreCroppedP3(source: File, output: File) {
-        val original = entry(source) ?: return
-        if (u16(original.bytes, original.color) != 12 || u16(original.bytes, original.color + 2) != 13) return
+        if (!isDisplayP3(source)) return
         val target = requireNotNull(entry(output)) { "裁框视频缺少色彩描述" }
         val bytes = target.bytes
         require(u16(bytes, target.color) == 1 && u16(bytes, target.color + 2) == 1 &&
@@ -36,7 +40,7 @@ internal object MotionColorMetadata {
         RandomAccessFile(output, "rw").use { it.seek(target.fileOffset); it.write(bytes) }
     }
 
-    private fun entry(file: File): Entry? = RandomAccessFile(file, "r").use { input ->
+    private fun entry(file: File, sourceOnly: Boolean = false): Entry? = RandomAccessFile(file, "r").use { input ->
         var pos = 0L
         while (pos + 8 <= input.length()) {
             input.seek(pos); val size32 = input.readInt().toLong() and 0xffffffffL
@@ -60,7 +64,7 @@ internal object MotionColorMetadata {
                         when (name) {
                             "moov", "trak", "mdia", "minf", "stbl" -> walk(p + 8, p + n, depth + 1)
                             "stsd" -> { require(n >= 16); walk(p + 16, p + n, depth + 1) }
-                            "hvc1" -> { require(n >= 86); videos++; walk(p + 86, p + n, depth + 1) }
+                            "hvc1", "hev1", "avc1", "avc3" -> { require(n >= 86); videos++; walk(p + 86, p + n, depth + 1) }
                             "hvcC" -> { require(n >= 31); hvcc = p + 8 }
                             "colr" -> if (n >= 19 && String(bytes, p + 8, 4, Charsets.US_ASCII) == "nclx") color = p + 12
                         }
@@ -69,7 +73,7 @@ internal object MotionColorMetadata {
                     require(p == end)
                 }
                 walk(0, bytes.size, 0)
-                return@use if (videos == 1 && color >= 0 && hvcc >= 0) Entry(bytes, pos, color, hvcc) else null
+                return@use if (videos == 1 && color >= 0 && (sourceOnly || hvcc >= 0)) Entry(bytes, pos, color, hvcc) else null
             }
             pos += size
         }

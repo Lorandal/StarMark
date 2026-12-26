@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:watermark_engine/watermark_engine.dart';
 import '../services/photo_asset.dart';
 import 'model_lockup.dart';
+import 'watermark_motion.dart';
 import 'staruw_renderer.dart';
 import 'region_replacements.dart';
 import 'xiaomi_font_style.dart';
@@ -15,6 +16,7 @@ import 'xiaomi_background_choices.dart';
 
 /// Resources have already been decoded and registered from the validated package.
 class XiaomiRenderResources {
+  final MotionAssets? motionAssets;
   final Map<String, ui.Image> images;
   final Map<String, RegionArtwork> vectors;
   final Map<String, RegionArtwork> regionAssets;
@@ -29,6 +31,7 @@ class XiaomiRenderResources {
   final ModelLockup? modelLockup;
   final ui.Locale? locale;
   const XiaomiRenderResources({
+    this.motionAssets,
     required this.images,
     this.vectors = const {},
     this.regionAssets = const {},
@@ -149,6 +152,7 @@ class XiaomiRenderPlan {
   }
 
   void disposeStaruw() {
+    _clearPlates();
     for (final slot in _staruwSlots.values) {
       slot.dispose();
     }
@@ -672,15 +676,197 @@ class XiaomiRenderPlan {
     );
   }
 
+  late final WatermarkMotion? motion = _resolveMotion();
+  // Record immutable artwork once per measured layout and output scale.
+  final _plates = <String, ui.Picture>{};
+  (Size, double)? _plateSize;
+
+  WatermarkMotion? _resolveMotion() {
+    final b = _builder, assets = b.resources.motionAssets;
+    if (assets == null || !b.document.enabled) return null;
+    final layers = <MotionLayer>[];
+    final groups = assets.order.where(
+      (e) => e != 'src_img' && e != 'background' && e != 'static_content',
+    );
+    void visit(_Node node) {
+      if (!node.visible) return;
+      for (final child in node.children) {
+        visit(child);
+      }
+      final box = nodeBounds[node.id];
+      if (box == null ||
+          box.isEmpty ||
+          node.imagePath == null ||
+          node.replacementRegion != null ||
+          _staruwSlots.containsKey(node)) {
+        return;
+      }
+      final binding = assets.bindings[(node.id, node.imagePath!)];
+      final key = node.json['dynamic_path'];
+      if (binding == null && key is! String) return;
+      final name = binding?.track ?? b.imagePath(key as String, motion: true);
+      final track = assets.tracks[name];
+      if (track == null) return;
+      final group =
+          binding?.layer ??
+          (groups.contains(node.id) ? node.id : groups.singleOrNull);
+      if (group == null) return;
+      final anchor =
+          binding?.anchor ?? node.json['layout_gravity']?.toString() ?? '';
+      final width = track.width * box.height / track.height;
+      final left = anchor.contains('right')
+          ? box.right - width
+          : (anchor.contains('center_horizontal') || anchor == 'center')
+          ? box.center.dx - width / 2
+          : box.left;
+      layers.add(
+        MotionLayer(
+          node.id,
+          group,
+          Rect.fromLTWH(left, box.top, width, box.height),
+          track,
+        ),
+      );
+    }
+
+    try {
+      for (final root in _roots) {
+        visit(root);
+      }
+    } on FormatException {
+      return null;
+    }
+    if (layers.isEmpty ||
+        layers.length > 4 ||
+        layers.map((l) => l.nodeId).toSet().length != layers.length) {
+      return null;
+    }
+    return WatermarkMotion(
+      assets,
+      layers,
+      b.document.opacity.clamp(0.0, 1.0),
+      Size(layout.width.toDouble(), layout.height.toDouble()),
+    );
+  }
+
+  /// The same two static plates are used by Flutter and the Live encoder.
+  void paintMotionPlate(
+    Canvas canvas,
+    Size size,
+    String group, {
+    double pixelRatio = 1,
+  }) {
+    if (group == 'background') {
+      paint(canvas, size, backgroundOnly: true, pixelRatio: pixelRatio);
+      return;
+    }
+    final m = motion!;
+    canvas.save();
+    canvas.scale(size.width / layout.width, size.height / layout.height);
+    _builder.materialTransform = Matrix4.fromFloat64List(canvas.getTransform());
+    if (m.opacity < 1) {
+      canvas.saveLayer(
+        Offset.zero & m.canvas,
+        Paint()..color = Colors.white.withValues(alpha: m.opacity),
+      );
+    }
+    for (final root in _roots) {
+      _builder.paintDecoration(
+        canvas,
+        root,
+        pixelRatio: pixelRatio,
+        skip: m.nodes,
+      );
+    }
+    if (m.opacity < 1) canvas.restore();
+    canvas.restore();
+  }
+
+  void _paintMotion(
+    Canvas canvas,
+    Size size,
+    double pixelRatio,
+    Map<String, MotionSprite> sprites,
+    bool abovePhotoOnly,
+  ) {
+    final m = motion!;
+    if (_plateSize != (size, pixelRatio)) {
+      _clearPlates();
+      _plateSize = (size, pixelRatio);
+    }
+    final sx = size.width / layout.width, sy = size.height / layout.height;
+    final order = m.assets.order;
+    for (final group in order.skip(
+      abovePhotoOnly ? order.indexOf('src_img') + 1 : 0,
+    )) {
+      if (group == 'background' || group == 'static_content') {
+        canvas.drawPicture(
+          _plates.putIfAbsent(group, () {
+            final recorder = ui.PictureRecorder();
+            paintMotionPlate(
+              Canvas(recorder),
+              size,
+              group,
+              pixelRatio: pixelRatio,
+            );
+            return recorder.endRecording();
+          }),
+        );
+      } else if (group == 'src_img') {
+        paintImage(
+          canvas: canvas,
+          rect: Rect.fromLTWH(
+            layout.photoX * sx,
+            layout.photoY * sy,
+            layout.photoWidth * sx,
+            layout.photoHeight * sy,
+          ),
+          image: _builder.image,
+          fit: BoxFit.fill,
+          filterQuality: FilterQuality.high,
+        );
+      } else {
+        for (final l in m.layers.where((l) => l.layer == group)) {
+          final sprite = sprites[l.nodeId]!, r = l.rect;
+          canvas.drawImageRect(
+            sprite.image,
+            sprite.source,
+            Rect.fromLTWH(r.left * sx, r.top * sy, r.width * sx, r.height * sy),
+            Paint()
+              ..filterQuality = FilterQuality.low
+              ..color = Colors.white.withValues(alpha: m.opacity),
+          );
+        }
+      }
+    }
+  }
+
+  void _clearPlates() {
+    for (final picture in _plates.values) {
+      picture.dispose();
+    }
+    _plates.clear();
+  }
+
   void paint(
     Canvas canvas,
     Size size, {
+    Map<String, MotionSprite>? motionFrames,
+    bool abovePhotoOnly = false,
     bool original = false,
     double pixelRatio = 1,
     bool photoContribution = false,
     bool decorationOnly = false,
     bool backgroundOnly = false,
   }) {
+    if (!original &&
+        motionFrames != null &&
+        motionFrames.isNotEmpty &&
+        motion != null &&
+        motion!.nodes.every(motionFrames.containsKey)) {
+      _paintMotion(canvas, size, pixelRatio, motionFrames, abovePhotoOnly);
+      return;
+    }
     final b = _builder;
     canvas.save();
     canvas.scale(size.width / layout.width, size.height / layout.height);
@@ -873,7 +1059,7 @@ class _Builder {
   late final double dp = math.min(photo.width, photo.height) / 1080;
   late final double? _bitmapDp = switch (config['metadata']) {
     {'id': final String id, 'name': final String name}
-        when (id == '152' || id == '153') &&
+        when (id == '152' || id == '153' || id == '162' || id == '163') &&
             name == '@wm_2026_leica_christmas_new_year_$id' =>
       _asFloat32(dp),
     _ => null,
@@ -1451,7 +1637,7 @@ class _Builder {
     return visit(XiaomiRenderPlan.selectedLayouts(config, options));
   }
 
-  String? imagePath(String value) {
+  String? imagePath(String value, {bool motion = false}) {
     final parts = <String, String>{};
     for (final item in value.split(';')) {
       final p = item.indexOf('=');
@@ -1519,6 +1705,14 @@ class _Builder {
     var fg = foreground(_number(parts['foreground']).toInt());
     if (fg.startsWith('#')) {
       fg = color(fg).computeLuminance() > .5 ? 'white' : 'black';
+    }
+    if (motion) {
+      final tracks = resources.motionAssets!.tracks;
+      return [
+        '${path}_$fg.webp',
+        '$path.webp',
+        path,
+      ].where(tracks.containsKey).firstOrNull;
     }
     if (resources.images.containsKey('${path}_$fg.webp')) {
       return '${path}_$fg.webp';
@@ -2344,17 +2538,22 @@ class _Builder {
     }
   }
 
-  void paintDecoration(Canvas canvas, _Node n, {double pixelRatio = 1}) {
-    if (!n.visible || n.source) return;
+  void paintDecoration(
+    Canvas canvas,
+    _Node n, {
+    double pixelRatio = 1,
+    Set<String> skip = const {},
+  }) {
+    if (!n.visible || n.source || skip.contains(n.id)) return;
     if (n.containsSource) {
       for (final c in n.children) {
-        paintDecoration(canvas, c, pixelRatio: pixelRatio);
+        paintDecoration(canvas, c, pixelRatio: pixelRatio, skip: skip);
       }
       return;
     }
     canvas.save();
     canvas.translate(n.origin.dx, n.origin.dy);
-    paintLocal(canvas, n, pixelRatio: pixelRatio);
+    paintLocal(canvas, n, pixelRatio: pixelRatio, skip: skip);
     canvas.restore();
   }
 
@@ -2389,8 +2588,13 @@ class _Builder {
     );
   }
 
-  void paintLocal(Canvas canvas, _Node n, {double pixelRatio = 1}) {
-    if (!n.visible || n.source) return;
+  void paintLocal(
+    Canvas canvas,
+    _Node n, {
+    double pixelRatio = 1,
+    Set<String> skip = const {},
+  }) {
+    if (!n.visible || n.source || skip.contains(n.id)) return;
     if (n.inkOffset != Offset.zero) {
       canvas.translate(n.inkOffset.dx, n.inkOffset.dy);
     }
@@ -2536,7 +2740,7 @@ class _Builder {
       if (paintedModel && n.modelMembers.contains(c)) continue;
       canvas.save();
       canvas.translate(c.local.dx, c.local.dy);
-      paintLocal(canvas, c, pixelRatio: pixelRatio);
+      paintLocal(canvas, c, pixelRatio: pixelRatio, skip: skip);
       canvas.restore();
     }
   }

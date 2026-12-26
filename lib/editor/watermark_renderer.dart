@@ -5,6 +5,7 @@ import 'package:vector_graphics/vector_graphics.dart' as vg;
 import 'package:watermark_engine/watermark_engine.dart';
 import '../services/photo_asset.dart';
 import 'xiaomi_renderer.dart';
+import 'watermark_motion.dart';
 import 'region_replacements.dart';
 import 'model_lockup.dart';
 import 'metadata_overrides.dart';
@@ -41,6 +42,8 @@ class WatermarkPainter extends CustomPainter {
   final PhotoAsset asset;
   final RenderAssets images;
   final bool original;
+  final Map<String, MotionSprite>? motionFrames;
+  final bool abovePhotoOnly;
   final double pixelRatio;
   final ValueChanged<Rect>? onDecorationBounds;
   const WatermarkPainter(
@@ -48,6 +51,8 @@ class WatermarkPainter extends CustomPainter {
     this.asset,
     this.images, {
     this.original = false,
+    this.motionFrames,
+    this.abovePhotoOnly = false,
     this.pixelRatio = 1,
     this.onDecorationBounds,
   });
@@ -70,7 +75,8 @@ class WatermarkPainter extends CustomPainter {
   }
 
   @override
-  void paint(Canvas canvas, Size size) => _paint(canvas, size);
+  void paint(Canvas canvas, Size size) =>
+      _paint(canvas, size, decorationOnly: abovePhotoOnly);
 
   /// Keep original photo pixels out of Flutter's 8-bit sRGB readback.
   /// Android composites this premultiplied layer over the original ICC bitmap.
@@ -96,6 +102,8 @@ class WatermarkPainter extends CustomPainter {
         canvas,
         size,
         original: original,
+        motionFrames: motionFrames,
+        abovePhotoOnly: abovePhotoOnly,
         pixelRatio: pixelRatio,
         decorationOnly: decorationOnly,
         backgroundOnly: backgroundOnly,
@@ -428,7 +436,9 @@ class WatermarkPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant WatermarkPainter oldDelegate) {
-    if (pixelRatio != oldDelegate.pixelRatio ||
+    if (motionFrames != oldDelegate.motionFrames ||
+        abovePhotoOnly != oldDelegate.abovePhotoOnly ||
+        pixelRatio != oldDelegate.pixelRatio ||
         original != oldDelegate.original ||
         document.enabled != oldDelegate.document.enabled) {
       return true;

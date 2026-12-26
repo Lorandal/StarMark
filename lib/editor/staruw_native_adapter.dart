@@ -82,6 +82,8 @@ class StaruwNativeAdapter {
     root.remove('portable');
     final controls = StaruwControls(document),
         options = <String, dynamic>{
+          if (document.xiaomiOptions['motionEnabled'] == true)
+            'motionEnabled': true,
           'layoutGroup': x['initialLayout']['groupIndex'],
           'layout': x['initialLayout']['key'],
         };

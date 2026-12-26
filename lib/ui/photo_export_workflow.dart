@@ -25,13 +25,14 @@ class _PhotoExportDialog {
     this.options,
     this.quality,
     this.size,
-    this.embedOriginal,
-  );
+    this.embedOriginal, {
+    this.staticRetry = false,
+  });
 
   final int id;
   final _PhotoExportScope scope;
   final List<_ExportItem> items;
-  final bool staticOutput, options;
+  final bool staticOutput, options, staticRetry;
   int quality, size;
   bool embedOriginal;
   bool saving = false;
@@ -54,6 +55,7 @@ class _PhotoExportDialog {
     return {
       'id': id,
       'options': options,
+      if (staticRetry) 'staticRetry': true,
       'unconfirmedResults': unconfirmedResults,
       'batch': scope.isBatch,
       'quality': quality,
@@ -173,7 +175,11 @@ extension _PhotoExportWorkflow on NativeUiBridge {
       return;
     }
     if (action == 'export.confirm') {
-      if (request.options || !request.dimensionsReady) return;
+      if (request.options ||
+          request.staticRetry != (args['staticRetry'] == true) ||
+          (!request.staticRetry && !request.dimensionsReady)) {
+        return;
+      }
       _exportDialog = null;
       await _performPhotoExport(request);
       return;
@@ -246,15 +252,43 @@ extension _PhotoExportWorkflow on NativeUiBridge {
         if (result.interruption != null) source.inform(result.interruption!);
         return;
       }
-      await source.export(
-        photo: item.photo,
-        style: item.style,
-        privateCopy: request.scope == _PhotoExportScope.privatePhoto,
-        embedOriginal: request.embedOriginal,
-        staticOutput: request.staticOutput,
-        qualityPercent: request.quality,
-        sizePercent: request.size,
-      );
+      final page = _page;
+      try {
+        await source.export(
+          photo: item.photo,
+          style: item.style,
+          privateCopy: request.scope == _PhotoExportScope.privatePhoto,
+          embedOriginal: request.embedOriginal,
+          staticOutput: request.staticOutput,
+          qualityPercent: request.quality,
+          sizePercent: request.size,
+        );
+      } on PlatformException catch (error) {
+        // Only the compositor can report this code, before a gallery write.
+        // Keep the reviewed document and options, but require a fresh explicit
+        // confirmation for the loss of playback. Never change app preferences.
+        if (error.code != 'motion_export' ||
+            request.scope != _PhotoExportScope.photo ||
+            request.staticOutput ||
+            _disposed ||
+            page != _page ||
+            source != editor ||
+            item.photo.id != source.asset.id) {
+          rethrow;
+        }
+        _exportDialog = _PhotoExportDialog(
+          ++_exportDialogId,
+          request.scope,
+          request.items,
+          true,
+          false,
+          request.quality,
+          request.size,
+          request.embedOriginal,
+          staticRetry: true,
+        )..layouts.addAll(request.layouts);
+        return;
+      }
       if (request.scope == _PhotoExportScope.photo) await source.saveDraft();
     }, title: null);
   }

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:watermark_engine/watermark_engine.dart';
 import '../../editor/xiaomi_capabilities.dart';
+import 'motion.dart';
 import '../../editor/xiaomi_background_choices.dart';
 import '../../editor/region_replacements.dart';
 import '../watermark_package.dart';
@@ -785,6 +786,19 @@ Future<WatermarkPackage> migrateStaruwNative(
       'previewKind': previewKind,
     },
     'render': {'engine': 'xiaomi', 'profile': 'xiaomi.layout.v1'},
+    if (MotionAssets.parse(root, source) != null)
+      'extensions': {
+        'starmark.motion.v1': {
+          'version': 1,
+          'mode': 'loop',
+          'durationMs': 3000,
+          'timingSource': 'estimated',
+          'fit': 'live',
+          'order': 'row-major',
+          'fallback': 'nativeStill',
+          'oemStaticVersion': root['metadata']?['id'].toString() == '124',
+        },
+      },
     'requires': [
       'xiaomi.layout.v1',
       'starmark.xiaomi.v1',

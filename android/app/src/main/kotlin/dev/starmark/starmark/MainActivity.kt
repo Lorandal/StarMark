@@ -44,7 +44,6 @@ import dev.starmark.starmark.ui.LocalChromePhotoCapture
 import dev.starmark.starmark.ui.LocalChromePhotoRevision
 import dev.starmark.starmark.ui.setStarMarkContent
 import dev.starmark.starmark.updates.installedAppUpdateInfo
-import dev.starmark.starmark.updates.openUpdateInBrowser
 
 @Suppress("DEPRECATION")
 internal fun configureEdgeToEdgeWindow(window: Window) {
@@ -73,6 +72,7 @@ class MainActivity : FlutterFragmentActivity() {
         var launchUpdatePending = true
     }
 
+    private val transfers = TransferHost(this) { sendUiCommand("batch.cancel", emptyMap()) }
     private val executor = Executors.newSingleThreadExecutor()
     private val incomingShares by lazy { IncomingShares(this) }
     private val pickedZipCopies = mutableSetOf<String>()
@@ -84,6 +84,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val baseDir get() = File(filesDir,"starmark").apply { mkdirs() }
     private var uiState by mutableStateOf<Map<*, *>>(emptyMap<Any, Any>())
     private var uiChannel: MethodChannel? = null
+    private var livePreview: LivePreviewPlayer? = null
     private lateinit var host: MiuixHostLayout
     private var currentSystemBarBackground: Int? = null
     private var canvasHorizontalBias = 0f
@@ -121,7 +122,7 @@ class MainActivity : FlutterFragmentActivity() {
                 CompositionLocalProvider(LocalChromePhotoCapture provides photoCapture, LocalChromePhotoRevision provides photoRevision) {
                     Box(Modifier.semantics { testTagsAsResourceId = true }) {
                         StarMarkShell(
-                            state = uiState,
+                            state = UpdateDownloads.merge(uiState),
                             onCommand = ::sendUiCommand,
                             onCanvasBounds = { bounds ->
                                 host.updateViewport(bounds)
@@ -150,7 +151,9 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
         host.installShell(nativeShell)
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) transfers.open(intent)
         if (savedInstanceState != null) {
+            transfers.restore(savedInstanceState)
             incomingShares.restore(savedInstanceState)
             if (incomingShares.first != null) uiChannel?.invokeMethod("share.available", null)
         } else if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
@@ -160,11 +163,13 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        transfers.open(intent)
         receiveShare(intent)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        transfers.save(outState)
         incomingShares.save(outState)
     }
 
@@ -174,6 +179,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onPostResume() {
         super.onPostResume()
+        transfers.resume()
         // Flutter may restore its system UI when the activity resumes.
         configureEdgeToEdgeWindow(window)
         currentSystemBarBackground?.let { updateSystemBarAppearance(window, it) }
@@ -211,6 +217,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun sendUiCommand(action: String, args: Map<String, Any?>) {
+        if (transfers.command(action)) return
         if (action == "navigate" && (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             android.util.Log.d("StarMarkUi", "navigate page=${args["page"]}")
         }
@@ -225,7 +232,11 @@ class MainActivity : FlutterFragmentActivity() {
         uiState = uiState + mapOf("message" to message, "messageId" to System.nanoTime())
     }
 
-    fun uiSnapshotForTest(): Map<*, *> = uiState
+    internal val canOpenInstaller get() = !isFinishing && !isDestroyed &&
+        uiState["ready"] == true && uiState["busy"] != true &&
+        (uiState["batch"] as? Map<*, *>)?.get("running") != true
+
+    fun uiSnapshotForTest(): Map<*, *> = UpdateDownloads.merge(uiState)
     fun canvasBoundsForTest(): android.graphics.Rect? = host.canvasBounds()
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -246,11 +257,12 @@ class MainActivity : FlutterFragmentActivity() {
                         if (snapshot["reuseModels"] == true) next["models"] = uiState["models"]
                         if (snapshot["reuseStyles"] == true) next["styles"] = uiState["styles"]
                         uiState = next
+                        transfers.updateBatch(next)
                         result.success(true)
                         updateCanvasPresentation(canvasHorizontalBias)
                         if (launchUpdatePending && snapshot["ready"] == true && snapshot["busy"] != true) {
                             launchUpdatePending = false
-                            sendUiCommand("app.checkUpdateOnLaunch", emptyMap())
+                            if (!UpdateDownloads.active) sendUiCommand("app.checkUpdateOnLaunch", emptyMap())
                         }
                     }
                 }
@@ -259,6 +271,12 @@ class MainActivity : FlutterFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger,"dev.starmark/native").setMethodCallHandler { call,result ->
             val args = call.arguments as? Map<*,*> ?: emptyMap<Any,Any>()
             when(call.method) {
+                "motion.open", "motion.control", "motion.position", "motion.close" -> {
+                    val player = livePreview ?: LivePreviewPlayer(
+                        flutterEngine.renderer, executor, ::privateFile
+                    ).also { livePreview = it }
+                    player.handle(call.method, args, result)
+                }
                 "share.next" -> {
                     val batch = incomingShares.first
                     if (batch == null) result.success(null) else background(result) { incomingShares.describe(batch) }
@@ -281,10 +299,11 @@ class MainActivity : FlutterFragmentActivity() {
                 "app.openUpdate" -> {
                     try {
                         val url = args["url"] as? String ?: error("更新下载地址无效，请重新检查更新")
-                        openUpdateInBrowser(this, url)
+                        val version = args["versionName"] as? String ?: error("请重新检查更新")
+                        UpdateDownloads.start(this, url, version)
                         result.success(null)
                     } catch (error: Exception) {
-                        result.error("update_browser", error.message ?: "无法打开系统浏览器，请稍后重试", null)
+                        result.error("update_download", "无法开始下载，请重新检查更新", null)
                     }
                 }
                 "capabilities" -> result.success(mapOf("api" to android.os.Build.VERSION.SDK_INT,"imageBlur" to true,"manufacturer" to android.os.Build.MANUFACTURER))
@@ -357,7 +376,14 @@ class MainActivity : FlutterFragmentActivity() {
         executor.execute {
             try { val value=work(); runOnUiThread { result.success(value) } }
             catch (_: OutOfMemoryError) { runOnUiThread { result.error("memory", "处理照片时可用内存不足，请关闭其他应用后重试", null) } }
-            catch (e: Exception) { runOnUiThread { result.error("native", e.message ?: "图片操作失败", null) } }
+            catch (e: Exception) {
+                // PhotoContainers wraps encoder errors when embedding the original.
+                val motion = (e as? MotionExportException) ?: (e.cause as? MotionExportException)
+                runOnUiThread {
+                    if (motion != null) result.error("motion_export", motion.message, null)
+                    else result.error("native", e.message ?: "图片操作失败", null)
+                }
+            }
         }
     }
     private fun privateFile(path:String):File {
@@ -598,7 +624,19 @@ class MainActivity : FlutterFragmentActivity() {
         if(!file.exists())file.writeBytes(bytes)
         return mapOf("path" to file.path,"fingerprint" to digest,"family" to "System_$digest")
     }
+    override fun onPause() {
+        transfers.pause()
+        livePreview?.pause()
+        super.onPause()
+    }
+    override fun onUserLeaveHint() {
+        transfers.leaving()
+        super.onUserLeaveHint()
+    }
     override fun onDestroy(){
+        transfers.destroy()
+        livePreview?.dispose()
+        livePreview = null
         uiChannel?.setMethodCallHandler(null)
         uiChannel = null
         pendingPicker?.error("cancelled","编辑器已关闭",null);pendingPicker=null

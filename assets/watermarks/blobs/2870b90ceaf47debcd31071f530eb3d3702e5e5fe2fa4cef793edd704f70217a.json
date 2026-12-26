@@ -1,0 +1,23 @@
+{
+  "version": 1.0,
+  "metadata": {
+    "name": "@wm_2027_new_year_158",
+    "id": "158",
+    "description": "2027_new_year_158",
+    "reminder_not_support_mode": [
+      "multi",
+      "raw",
+      "doc",
+      "pano",
+      "mimoji",
+      "instant"
+    ],
+    "reminder": "@wm_common_reminder_v2",
+    "show_in_menu": true,
+    "priority": 0.8,
+    "exclude_cases": [
+      "livephoto"
+    ],
+    "position": "in"
+  }
+}

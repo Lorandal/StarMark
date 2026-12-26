@@ -1,9 +1,9 @@
 {
   "version": 1.0,
   "metadata": {
-    "name": "@wm_2026_leica_christmas_new_year_153",
-    "id": "153",
-    "description": "2026_leica_christmas_new_year_153",
+    "name": "@wm_2026_leica_christmas_new_year_163",
+    "id": "163",
+    "description": "2026_leica_christmas_new_year_163",
     "reminder_not_support_mode": [
       "front",
       "multi",
@@ -28,6 +28,7 @@
       "pano",
       "mimoji",
       "200m"
-    ]
+    ],
+    "setting_img": "img_setting.webp"
   }
 }

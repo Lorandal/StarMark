@@ -43,6 +43,7 @@ internal fun PhotoExportDialog(sheet: Map<*, *>, command: UiCommand) {
     if (showing) SideEffect { last = sheet }
     val data = if (showing) sheet else last
     val options = data.flag("options")
+    val staticRetry = data.flag("staticRetry")
     val id = data.integer("id")
     val keyboard = LocalSoftwareKeyboardController.current
     fun dismiss() {
@@ -51,7 +52,11 @@ internal fun PhotoExportDialog(sheet: Map<*, *>, command: UiCommand) {
             command.send("export.dismiss", "id" to id)
         }
     }
-    ChromeDialog(showing, title = if (options) "导出设置" else "提醒",
+    ChromeDialog(showing, title = when {
+        staticRetry -> "动态水印导出失败"
+        options -> "导出设置"
+        else -> "提醒"
+    },
         modifier = Modifier.testTag(if (options) "export.options.dialog" else "export.confirm.dialog"),
         onDismissRequest = ::dismiss) {
         key(id) {
@@ -118,6 +123,16 @@ internal fun PhotoExportDialog(sheet: Map<*, *>, command: UiCommand) {
                             summary = if (embedOriginal) null else "关闭后，无法从导出的照片还原原片",
                             modifier = Modifier.testTag("export.embedOriginal"),
                             insideMargin = PaddingValues(vertical = 4.dp))
+                    } else if (staticRetry) {
+                        val details = buildList {
+                            add("照片尚未保存。静态照片会保留水印，无法播放实况视频和声音。")
+                            if (dimensions.isNotEmpty()) {
+                                add("清晰度：$initialQuality%")
+                                add("尺寸：" + dimensions.single())
+                            }
+                        }
+                        Text(details.joinToString("\n"), style = MiuixTheme.textStyles.body1,
+                            modifier = Modifier.fillMaxWidth().testTag("export.staticRetry.details"))
                     } else {
                         val lines = buildList {
                             val uncertain = data.integer("unconfirmedResults")
@@ -138,13 +153,18 @@ internal fun PhotoExportDialog(sheet: Map<*, *>, command: UiCommand) {
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(EditorSettingsDefaults.GroupSpacing)) {
                     TextButton("取消", hapticClick { dismiss() }, Modifier.weight(1f).testTag("export.cancel"), enabled = enabled)
-                    TextButton("确认", hapticClick {
+                    TextButton(if (staticRetry) "导出静态照片" else "确认", hapticClick {
                         keyboard?.hide()
                         if (options) command.send("export.apply", "id" to id, "quality" to quality, "size" to size,
                             "embedOriginal" to embedOriginal)
+                        else if (staticRetry) command.send("export.confirm", "id" to id, "staticRetry" to true)
                         else command.send("export.confirm", "id" to id)
-                    }, Modifier.weight(1f).testTag(if (options) "export.apply" else "export.confirm"),
-                        enabled = enabled && (if (options) quality != null && size != null else sizes.isNotEmpty()),
+                    }, Modifier.weight(1f).testTag(when {
+                        staticRetry -> "export.staticRetry"
+                        options -> "export.apply"
+                        else -> "export.confirm"
+                    }),
+                        enabled = enabled && (staticRetry || if (options) quality != null && size != null else sizes.isNotEmpty()),
                         colors = ButtonDefaults.textButtonColorsPrimary())
                 }
             }

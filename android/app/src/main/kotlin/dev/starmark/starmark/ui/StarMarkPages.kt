@@ -1,7 +1,5 @@
 package dev.starmark.starmark.ui
 
-import dev.starmark.starmark.ui.g2.LinearProgressIndicator
-
 import dev.starmark.starmark.ui.g2.SwitchPreference
 
 import androidx.activity.compose.BackHandler
@@ -30,10 +28,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -251,8 +247,6 @@ internal fun BatchPage(state: Map<*, *>, command: UiCommand, chromeInsets: Paddi
     val running = batch.flag("running")
     val count = batch.integer("selectedCount")
     val completed = batch.integer("completed")
-    val total = batch.integer("total")
-    val failed = batch.integer("failed")
     val busy = state.flag("busy") || running
     val canRemove = !busy && count > 0
     val canSelectAll = !busy && photos.isNotEmpty()
@@ -269,9 +263,7 @@ internal fun BatchPage(state: Map<*, *>, command: UiCommand, chromeInsets: Paddi
         val innerWidth = maxWidth - contentInset.calculateLeftPadding(direction) - contentInset.calculateRightPadding(direction)
         val usualColumns = (maxWidth.value / 128f).toInt().coerceIn(3, 8)
         val columns = minOf(usualColumns, ((innerWidth + gridGap) / (EditorSettingsDefaults.TouchTarget * 2 + gridGap)).toInt().coerceAtLeast(1))
-        LazyVerticalGrid(columns = GridCells.Fixed(columns), modifier = Modifier.fillMaxSize().testTag("screen.batch"),
-            contentPadding = contentInset,
-            verticalArrangement = Arrangement.spacedBy(gridGap), horizontalArrangement = Arrangement.spacedBy(gridGap)) {
+        BatchPhotoGrid(columns, contentInset, state, command) {
             item(key = "summary", span = fullRow) {
                 EditorSettingsCard(Modifier.testTag("batch.summary"), insideMargin = cardPadding) {
                     if (photos.isEmpty()) {
@@ -307,17 +299,8 @@ internal fun BatchPage(state: Map<*, *>, command: UiCommand, chromeInsets: Paddi
                         })
                 }
             }
-            if (running || completed > 0 || batch.flag("cancelled")) item(key = "progress", span = fullRow) {
-                EditorSettingsCard(Modifier.testTag("batch.progress"), insideMargin = cardPadding) {
-                    Text(if (running) "正在导出 $completed / $total" else if (batch.flag("cancelled")) "已停止后续导出" else "批量导出完成", fontSize = 17.sp, fontWeight = FontWeight.Medium)
-                    Spacer(Modifier.height(12.dp))
-                    LinearProgressIndicator(progress = if (total > 0) (completed.toFloat() / total).coerceIn(0f, 1f) else 0f, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(12.dp))
-                    SupportingText("已保存 ${(completed - failed).coerceAtLeast(0)} 张 · 失败 $failed 张")
-                    if (running) SupportingText(exportStageLabel(state.obj("export").text("stage")))
-                    if (running && state.obj("export").flag("highResolution")) SupportingText(HIGH_RESOLUTION_EXPORT_NOTICE)
-                    if (running) TextButton("停止后续照片", hapticClick { command.send("batch.cancel") }, Modifier.fillMaxWidth().padding(top = 8.dp).testTag("batch.cancel"))
-                }
+            if (!running && (completed > 0 || batch.flag("cancelled"))) item(key = "progress", span = fullRow) {
+                BatchProgressCard(state, command)
             }
             if (photos.isNotEmpty()) item(key = "actions", span = fullRow) {
                 Row(Modifier.fillMaxWidth().testTag("batch.actions"), verticalAlignment = Alignment.CenterVertically) {
@@ -461,9 +444,11 @@ internal fun SettingsPage(state: Map<*, *>, command: UiCommand, chromeInsets: Pa
                         insideMargin = EditorSettingsDefaults.DetailedRowPadding,
                         modifier = row.testTag("settings.version").combinedClickable(interactionSource = versionInteraction, indication = null,
                             role = Role.Button, onLongClickLabel = "查看开源代码许可和组件详情", onLongClick = { askDetails = true }, onClick = {}))
-                    ArrowPreference("检查更新", summary = if (appUpdate.flag("checking")) "正在检查…" else null,
-                        enabled = !appUpdate.flag("checking") && !state.flag("busy"), insideMargin = EditorSettingsDefaults.RowPadding,
-                        modifier = row.testTag("settings.checkUpdate"), onClick = hapticClick { command.send("settings.checkUpdate") })
+                    val hasTask = appUpdate.text("phase").isNotEmpty()
+                    ArrowPreference("检查更新", summary = updateStatus(appUpdate),
+                        enabled = (hasTask || !appUpdate.flag("checking")) && !state.flag("busy"), insideMargin = EditorSettingsDefaults.RowPadding,
+                        modifier = row.testTag("settings.checkUpdate"),
+                        onClick = hapticClick { command.send(if (hasTask) "update.show" else "settings.checkUpdate") })
                     if (showDetails) {
                         ArrowPreference("Miuix 组件", modifier = row.testTag("settings.components"), insideMargin = EditorSettingsDefaults.RowPadding,
                             onClick = { command.send("navigate", "page" to "components") })
@@ -488,9 +473,20 @@ internal fun AppUpdateDialog(appUpdate: Map<*, *>, ready: Boolean, command: UiCo
     var lastOffer by remember { mutableStateOf(appUpdate) }
     if (available) SideEffect { lastOffer = appUpdate }
     val offer = if (available) appUpdate else lastOffer
+    val phase = offer.text("phase")
     ChromeDialog(show = ready && available, modifier = Modifier.testTag("settings.update.dialog"),
-        title = "发现新版本", summary = "检测到最新版本（${offer.text("versionName")}），是否更新？",
-        onDismissRequest = { command.send("settings.dismissUpdate") }) {
+        title = updateTitle(phase), summary = if (phase.isEmpty()) "检测到最新版本（${offer.text("versionName")}），是否更新？" else null,
+        onDismissRequest = {
+            command.send(when (phase) {
+                "" -> "settings.dismissUpdate"
+                "downloading" -> "update.background"
+                else -> "update.hide"
+            })
+        }) {
+        if (phase.isNotEmpty()) {
+            UpdateTaskContent(offer, command)
+            return@ChromeDialog
+        }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val notes = offer.text("releaseNotes")
             if (notes.isNotBlank()) {
@@ -501,13 +497,11 @@ internal fun AppUpdateDialog(appUpdate: Map<*, *>, ready: Boolean, command: UiCo
                         style = MiuixTheme.textStyles.body2)
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton("取消", hapticClick { command.send("settings.dismissUpdate") },
-                    Modifier.weight(1f).testTag("settings.update.cancel"))
-                TextButton("确认", hapticClick(feedbackEnabled = !offer.flag("opening")) { command.send("settings.openUpdate") },
-                    Modifier.weight(1f).testTag("settings.update.confirm"), enabled = !offer.flag("opening"),
-                    colors = ButtonDefaults.textButtonColorsPrimary())
-            }
+            TransferActions(
+                TransferAction("取消", "settings.update.cancel", "settings.dismissUpdate"),
+                TransferAction("立即下载", "settings.update.confirm", "settings.openUpdate", !offer.flag("opening")),
+                command,
+            )
         }
     }
 }

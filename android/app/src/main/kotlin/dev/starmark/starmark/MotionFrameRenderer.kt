@@ -2,6 +2,8 @@ package dev.starmark.starmark
 
 import android.content.Context
 import android.graphics.*
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Handler
@@ -17,18 +19,37 @@ import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.transformer.*
 import java.io.File
-import java.io.FileInputStream
 import java.io.RandomAccessFile
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
-/** Only exterior frames need a new video canvas. Overlay-only exports keep the exact MP4. */
+/** Static in-photo watermarks keep the exact MP4. Timed sprites also run on borderless video. */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal object MotionFrameRenderer {
+    private data class Tracks(val durationUs: Long, val audio: Boolean, val transfer: Int?) {
+        val hdr get() = transfer == MediaFormat.COLOR_TRANSFER_HLG || transfer == MediaFormat.COLOR_TRANSFER_ST2084
+    }
+
+    // The audio can extend past the last video frame. Only the video clock should drive the sprites.
+    private fun tracks(file: File): Tracks {
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(file.path)
+            val formats = (0 until extractor.trackCount).map { extractor.getTrackFormat(it) }
+            val video = formats.first { it.getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true }
+            val duration = video.getLong(MediaFormat.KEY_DURATION)
+            require(duration in 1..3_600_000_000L) { "Live 视频时长无效" }
+            return Tracks(duration, formats.any { it.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true },
+                if (video.containsKey(MediaFormat.KEY_COLOR_TRANSFER)) video.getInteger(MediaFormat.KEY_COLOR_TRANSFER) else null)
+        } finally { extractor.release() }
+    }
+
     fun render(context: Context, source: File, motion: MotionInfo, cover: File,
-        geometry: MotionFrameGeometry, destination: File, removeFrame: Boolean = false): File {
+        geometry: MotionFrameGeometry, destination: File, removeFrame: Boolean = false,
+        motionPlan: MotionWatermarkPlan? = null): File {
         check(Looper.myLooper() != Looper.getMainLooper()) { "Live 导出必须在后台执行" }
+        require(!removeFrame || motionPlan == null)
         val clip = File.createTempFile("motion-input-", ".mp4", destination.parentFile)
         val thread = HandlerThread("StarMark-MotionFrame").apply { start() }
         val handler = Handler(thread.looper)
@@ -36,6 +57,7 @@ internal object MotionFrameRenderer {
         val error = AtomicReference<Throwable?>()
         var transformer: Transformer? = null
         var overlay: Bitmap? = null
+        var animation: MotionWatermarkOverlay? = null
         try {
             RandomAccessFile(source, "r").use { input ->
                 input.seek(motion.range.offset)
@@ -63,7 +85,13 @@ internal object MotionFrameRenderer {
                 val sourceBitrate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull() ?: 8_000_000L
                 bitrate = (sourceBitrate * 1.25 * placement.width * placement.height / (w.toDouble() * h)).toLong().coerceIn(4_000_000L, 80_000_000L).toInt()
             } finally { retriever.release() }
-            val frame = if (removeFrame) null else {
+            val inputTracks = motionPlan?.let { tracks(clip) }
+            val displayP3 = inputTracks != null && !inputTracks.hdr && MotionColorMetadata.isDisplayP3(clip)
+            val animatedEffect = if (motionPlan != null && inputTracks != null) {
+                MotionWatermarkOverlay(placement, geometry, inputTracks.durationUs, displayP3, inputTracks.hdr)
+                    .also { animation = it }.effect(motionPlan)
+            } else null
+            val frame = if (removeFrame || animatedEffect != null) null else {
               val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
               BitmapFactory.decodeFile(cover.path, bounds)
               require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Live 边框读取失败" }
@@ -114,6 +142,7 @@ internal object MotionFrameRenderer {
                     val item = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(clip)))
                         .setEffects(Effects(emptyList(), buildList {
                             add(transformation)
+                            if (animatedEffect != null) add(animatedEffect)
                             if (frame != null) add(OverlayEffect(listOf(BitmapOverlay.createStaticBitmapOverlay(frame))))
                         })).build()
                     transformer = Transformer.Builder(context.applicationContext).setLooper(thread.looper)
@@ -139,7 +168,13 @@ internal object MotionFrameRenderer {
             check(finished.await(120, TimeUnit.SECONDS)) { "Live 视频处理超时，请重试" }
             error.get()?.let { throw IllegalStateException("Live 视频边框处理失败：${it.message}", it) }
             check(destination.length() > 0) { "Live 视频导出为空" }
-            if (removeFrame) MotionColorMetadata.restoreCroppedP3(clip, destination)
+            if (removeFrame || displayP3) MotionColorMetadata.restoreCroppedP3(clip, destination)
+            if (inputTracks != null) {
+                val output = tracks(destination)
+                check(!inputTracks.audio || output.audio) { "Live 视频音轨丢失" }
+                check(!inputTracks.hdr || inputTracks.transfer == output.transfer) { "Live 视频 HDR 信息丢失" }
+                check(kotlin.math.abs(inputTracks.durationUs - output.durationUs) <= 100_000L) { "Live 视频时长不一致" }
+            }
             // No silent encoder resize: the player must receive the same canvas aspect as the cover.
             val outputInfo = MediaMetadataRetriever()
             try {
@@ -159,6 +194,7 @@ internal object MotionFrameRenderer {
             released.await(5, TimeUnit.SECONDS)
             thread.quitSafely()
             thread.join(5000)
+            animation?.close()
             overlay?.recycle()
             clip.delete()
         }

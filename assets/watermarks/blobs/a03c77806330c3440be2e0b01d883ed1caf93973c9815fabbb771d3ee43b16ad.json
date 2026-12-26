@@ -1,0 +1,24 @@
+{
+  "version": 1.0,
+  "metadata": {
+    "name": "@wm_2026_redmi_christmas_156",
+    "id": "156",
+    "description": "2026_redmi_christmas_156",
+    "reminder_not_support_mode": [
+      "multi",
+      "raw",
+      "doc",
+      "pano",
+      "mimoji",
+      "instant"
+    ],
+    "reminder": "@wm_common_reminder_v2",
+    "show_in_menu": true,
+    "priority": 1,
+    "exclude_cases": [
+      "livephoto"
+    ],
+    "position": "in",
+    "setting_img": "img_setting.webp"
+  }
+}

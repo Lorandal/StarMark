@@ -34,6 +34,7 @@ import 'high_resolution_export.dart';
 import 'photo_export_options.dart';
 import 'xiaomi_capabilities.dart';
 import 'watermark_renderer.dart';
+import 'watermark_motion.dart';
 import 'staruw_renderer.dart';
 import 'staruw_native_adapter.dart';
 import '../services/staruw/contract.dart';
@@ -370,6 +371,7 @@ class EditorController extends ChangeNotifier {
       photo: photo,
       image: image,
       resources: XiaomiRenderResources(
+        motionAssets: resources.motionAssets,
         regionAssets: _regionArtwork,
         modelLockup: _modelLockup(doc, photo, resources),
         imageContentBounds: resources.imageContentBounds,
@@ -1427,7 +1429,7 @@ class EditorController extends ChangeNotifier {
       'E_CAPABILITY',
       '新增资源需要未支持的能力',
     );
-    final variant = _PackageResources();
+    final variant = _PackageResources()..motionAssets = base.motionAssets;
     try {
       var pixels = base.images.values.fold<int>(
         0,
@@ -1721,9 +1723,7 @@ class EditorController extends ChangeNotifier {
             as Map? ??
         {};
     final regionPaths = regionBindings.values.toSet();
-    final motionOnly = FactoryWatermarkCatalog.isFactoryId(id)
-        ? XiaomiRenderPlan.unusedMotionAtlases(packageConfig)
-        : const <String>{};
+    final motionOnly = XiaomiRenderPlan.unusedMotionAtlases(packageConfig);
     final originalConfig = jsonEncode(
       Map.of(packageConfig)
         ..remove('starmark')
@@ -1732,7 +1732,8 @@ class EditorController extends ChangeNotifier {
     for (final entry in regionBindings.entries) {
       await RegionAssets.verify(entry.key.toString(), files[entry.value]!);
     }
-    final resources = _PackageResources();
+    final resources = _PackageResources()
+      ..motionAssets = MotionAssets.parse(packageConfig, files);
     var pixels = 0;
     try {
       for (final entry in files.entries) {
@@ -2608,6 +2609,7 @@ class EditorController extends ChangeNotifier {
     ui.Picture? recording;
     StaruwRenderPlan? scene;
     File? temp, hdrMask, photoBackground, motionFrame;
+    Directory? motionDir;
     TiledDecorationExport? tiledExport;
     XiaomiRenderPlan? native;
     try {
@@ -2879,14 +2881,31 @@ class EditorController extends ChangeNotifier {
           originalLayout.photoY != 0 ||
           originalLayout.photoWidth != originalLayout.width ||
           originalLayout.photoHeight != originalLayout.height;
+      final live = preserveMotion && (a.live || features?['live'] == true);
+      final animation = live ? native?.motion : null;
+      Map<String, dynamic>? motionPlan;
+      if (animation != null &&
+          (!animation.manualOnly || d.xiaomiOptions['motionEnabled'] == true)) {
+        motionDir = Directory('${temp.path}.motion');
+        try {
+          motionPlan = await animation.exportPlan(
+            motionDir,
+            native!.paintMotionPlate,
+          );
+        } catch (error) {
+          debugPrint('生成动态水印失败 $error');
+          throw PlatformException(
+            code: 'motion_export',
+            message: '动态水印导出失败，请选择静态照片导出后重试',
+          );
+        }
+      }
       final motionLayout =
-          sizePercent < 100 &&
-              preserveMotion &&
-              hasFrame &&
-              (a.live || features?['live'] == true)
+          motionPlan != null || (sizePercent < 100 && live && hasFrame)
           ? originalLayout
           : null;
-      if (motionLayout != null &&
+      if (motionPlan == null &&
+          motionLayout != null &&
           math.max(layout.width, layout.height) <
               math.min(
                 2160,
@@ -2965,6 +2984,7 @@ class EditorController extends ChangeNotifier {
               motionLayout.photoHeight,
             ],
           'motionFramePath': ?motionFrame?.path,
+          'motionPlan': ?motionPlan,
         }))!,
       );
       message = '已保存 ${result['width']} × ${result['height']} 到相册';
@@ -2998,6 +3018,15 @@ class EditorController extends ChangeNotifier {
         await _removeExportFile(hdrMask);
         await _removeExportFile(photoBackground);
         await _removeExportFile(motionFrame);
+        if (motionDir != null) {
+          try {
+            if (await motionDir.exists()) {
+              await motionDir.delete(recursive: true);
+            }
+          } on FileSystemException catch (error) {
+            debugPrint('清理水印动效缓存失败 $error');
+          }
+        }
       } finally {
         _activeDraftResources.remove(heldResources);
         busy = false;
@@ -3062,6 +3091,7 @@ class EditorController extends ChangeNotifier {
 }
 
 class _PackageResources {
+  MotionAssets? motionAssets;
   StaruwRenderResources? scene;
   ModelLockupAssets? marks;
   final Map<String, ui.Image> images = {};

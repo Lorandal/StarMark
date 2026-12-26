@@ -1,0 +1,30 @@
+{
+  "version": 1.78,
+  "metadata": {
+    "name": "@wm_2027_new_year_160",
+    "id": "160",
+    "description": "2027_new_year_160",
+    "reminder_not_support_mode": [
+      "multi",
+      "raw",
+      "200m",
+      "doc",
+      "pano",
+      "mimoji",
+      "instant"
+    ],
+    "reminder": "@wm_common_reminder_v3",
+    "show_in_menu": false,
+    "priority": 0.9,
+    "position": "out",
+    "exclude_cases": [
+      "200m"
+    ],
+    "layer_list": [
+      "background",
+      "static_content",
+      "src_img",
+      "dynamic_right"
+    ]
+  }
+}

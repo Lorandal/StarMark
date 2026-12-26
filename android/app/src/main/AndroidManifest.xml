@@ -1,5 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
@@ -11,6 +18,21 @@
         android:enableOnBackInvokedCallback="true"
         android:resizeableActivity="true"
         android:icon="@mipmap/ic_launcher">
+        <provider
+            android:name="dev.starmark.starmark.updates.UpdateFileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths" />
+        </provider>
+        <service
+            android:name="dev.starmark.starmark.UpdateProgressService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <service
+            android:name="dev.starmark.starmark.BatchProgressService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync|mediaProcessing" />
         <!-- Impeller/Vulkan quantizes the curved SVG model marks on Xiaomi.
              Use Flutter's bundled Skia renderer for preview AND export; the
              native Miuix UI retains its own hardware accelerated renderer.

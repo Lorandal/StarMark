@@ -12,6 +12,10 @@ import java.io.File
 import java.io.FileInputStream
 import java.nio.channels.FileChannel
 
+/** Thrown only before the gallery write, while rendering a Live watermark. */
+internal class MotionExportException(cause: Exception) :
+    Exception("动态水印导出失败，请选择静态照片导出后重试", cause)
+
 /** Encodes the already rendered, full-resolution pixels once. Never rewrites the source photo. */
 internal object PhotoExporter {
     fun jpegQuality(args: Map<*, *>) = (args["quality"] as? Number)?.toInt()?.coerceIn(1, 100) ?: 100
@@ -168,8 +172,16 @@ internal object PhotoExporter {
                 }
             } else if (hdr?.attached == true) PhotoContainers.rewriteExifPreservingAuxiliary(encoded, writeExif)
             else writeExif(encoded)
-            val transformMotion: ((File, MotionInfo) -> File)? = if (geometry.hasFrame) { original, motion ->
-                MotionFrameRenderer.render(context, original, motion, motionFrame, geometry, framedMotion)
+            val plan = args["motionPlan"]
+            val transformMotion: ((File, MotionInfo) -> File)? = if (geometry.hasFrame || plan != null) { original, motion ->
+                if (plan == null) {
+                    MotionFrameRenderer.render(context, original, motion, motionFrame, geometry, framedMotion)
+                } else try {
+                    MotionFrameRenderer.render(context, original, motion, motionFrame, geometry, framedMotion,
+                        motionPlan = MotionWatermarkPlan.parse(plan, input))
+                } catch (failure: Exception) {
+                    throw MotionExportException(failure)
+                }
             } else null
             val preserveMotion = args["preserveMotion"] != false
             val embedOriginal = args["embedOriginal"] != false

@@ -1,5 +1,5 @@
 {
-  "wm_2026_leica_christmas_new_year_152": {
+  "wm_2026_redmi_christmas_157": {
     "zh-rCN": "节日限定水印",
     "default": "Holidays",
     "am": "በዓላት",
@@ -85,7 +85,7 @@
     "zh-rTW": "節日限定浮水印"
   },
   "wm_time_yyyy_MM_dd_HH_mm": {
-    "default": "yyyy.MM.dd    HH:mm",
-    "zh-rCN": "yyyy.MM.dd    HH:mm"
+    "default": "yyyy.MM.dd HH:mm",
+    "zh-rCN": "yyyy.MM.dd HH:mm"
   }
 }

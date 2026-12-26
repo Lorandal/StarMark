@@ -1,0 +1,292 @@
+{
+  "version": 1.0,
+  "metadata": {
+    "name": "@wm_2026_redmi_christmas_157",
+    "id": "157",
+    "description": "2026_redmi_christmas_157",
+    "reminder_not_support_mode": ["multi", "raw", "200m", "doc", "pano", "mimoji", "instant"],
+    "exclude_cases": ["200m"],
+    "priority": 2,
+    "setting_img": "img_setting.webp"
+  },
+  "layout_group": [
+    {
+      "layout": [
+        {
+          "type": "Layout",
+          "id": "all_content",
+          "orientation": "vertical",
+          "layout_width": "wrap_content",
+          "layout_height": "wrap_content",
+          "gravity": "center",
+          "margin_left": "0dp",
+          "margin_top": "0dp",
+          "background": "@background=bg_red",
+          "background_optional": true,
+          "childViews": [
+            {
+              "type": "Layout",
+              "id": "top_layout",
+              "orientation": "overlap",
+              "layout_width": "match_parent",
+              "layout_height": "240dp",
+              "gravity": "center",
+              "margin_left": "0dp",
+              "margin_top": "0dp",
+              "childViews": [
+                {
+                  "type": "ImageView",
+                  "id": "bg_top",
+                  "layout_gravity": "center",
+                  "margin_left": "0dp",
+                  "margin_top": "0dp",
+                  "display_height": "match_parent",
+                  "display_width": "match_parent",
+                  "path": "pathType=direct;path=img_background.webp"
+                },
+                {
+                  "type": "ImageView",
+                  "id": "img_top",
+                  "layout_gravity": "center",
+                  "margin_left": "0dp",
+                  "margin_top": "0dp",
+                  "display_height": "240dp",
+                  "display_width": "0dp",
+                  "path": "pathType=select;path=img_top;foreground=2"
+                }
+              ]
+            },
+            {
+              "type": "Layout",
+              "id": "src_layout",
+              "orientation": "horizontal",
+              "layout_width": "wrap_content",
+              "layout_height": "wrap_content",
+              "gravity": "left",
+              "margin_left": "0dp",
+              "margin_top": "0dp",
+              "childViews": [
+                {
+                  "type": "Layout",
+                  "id": "padding_1",
+                  "orientation": "horizontal",
+                  "layout_width": "60dp",
+                  "layout_height": "match_parent",
+                  "gravity": "left",
+                  "margin_left": "0dp",
+                  "margin_top": "0dp",
+                  "childViews": []
+                },
+                {
+                  "type": "ImageView",
+                  "id": "src_image_view",
+                  "layout_gravity": "left",
+                  "margin_left": "0dp",
+                  "margin_top": "0dp",
+                  "display_height": "0dp",
+                  "path": ""
+                },
+                {
+                  "type": "Layout",
+                  "id": "padding_2",
+                  "orientation": "horizontal",
+                  "layout_width": "60dp",
+                  "layout_height": "match_parent",
+                  "gravity": "left",
+                  "margin_left": "0dp",
+                  "margin_top": "0dp",
+                  "childViews": []
+                }
+              ]
+            },
+            {
+              "type": "Layout",
+              "id": "bottom_layout",
+              "orientation": "overlap",
+              "layout_width": "match_parent",
+              "layout_height": "250dp",
+              "gravity": "center",
+              "margin_left": "0dp",
+              "margin_top": "0dp",
+              "childViews": [
+                {
+                  "type": "ImageView",
+                  "id": "bg_top",
+                  "layout_gravity": "center",
+                  "margin_left": "0dp",
+                  "margin_top": "0dp",
+                  "display_height": "match_parent",
+                  "display_width": "match_parent",
+                  "path": "pathType=direct;path=img_background.webp"
+                },
+                {
+                  "type": "Layout",
+                  "id": "time_exif_layout",
+                  "orientation": "horizontal",
+                  "layout_width": "wrap_content",
+                  "layout_height": "wrap_content",
+                  "gravity": "center_horizontal",
+                  "margin_left": "0dp",
+                  "margin_top": "80dp",
+                  "childViews": [
+                    {
+                      "type": "Layout",
+                      "id": "time_layout",
+                      "setting_optional_type": "type_time",
+                      "optional": true,
+                      "orientation": "horizontal",
+                      "layout_width": "wrap_content",
+                      "layout_height": "wrap_content",
+                      "gravity": "left",
+                      "margin_left": "0dp",
+                      "margin_top": "0dp",
+                      "childViews": [
+                        {
+                          "type": "TextView",
+                          "id": "time",
+                          "layout_gravity": "center_vertical",
+                          "margin_left": "0dp",
+                          "margin_top": "0dp",
+                          "text": "@time=@wm_time_yyyy_MM_dd_HH_mm",
+                          "font_ref": "f1"
+                        },
+                        {
+                          "type": "Layout",
+                          "id": "line_layout",
+                          "orientation": "horizontal",
+                          "layout_width": "2dp",
+                          "layout_height": "20dp",
+                          "background": "#80FFFFFF",
+                          "gravity": "center_vertical",
+                          "margin_left": "14dp",
+                          "margin_top": "0dp",
+                          "childViews": []
+                        },
+                        {
+                          "type": "Layout",
+                          "id": "padding_3",
+                          "orientation": "horizontal",
+                          "layout_width": "14dp",
+                          "layout_height": "match_parent",
+                          "gravity": "left",
+                          "margin_left": "0dp",
+                          "margin_top": "0dp",
+                          "childViews": []
+                        }
+                      ]
+                    },
+                    {
+                      "type": "TextView",
+                      "id": "exif",
+                      "layout_gravity": "center_vertical",
+                      "margin_left": "0dp",
+                      "margin_top": "0dp",
+                      "text": "@exif=@{focal}mm  ISO@{iso}  f/@{aperture}  @{speed}s",
+                      "font_ref": "f2"
+                    }
+                  ]
+                },
+                {
+                  "type": "Layout",
+                  "id": "brand_layout",
+                  "orientation": "horizontal",
+                  "layout_width": "wrap_content",
+                  "layout_height": "wrap_content",
+                  "gravity": "center_horizontal",
+                  "margin_left": "0dp",
+                  "margin_top": "130dp",
+                  "setting_optional_type": "type_model",
+                  "childViews": [
+                    {
+                      "type": "ImageView",
+                      "id": "logo",
+                      "layout_gravity": "center_vertical",
+                      "margin_left": "0dp",
+                      "margin_top": "0dp",
+                      "display_height": "32dp",
+                      "display_width": "0dp",
+                      "path": "pathType=fill;path=${logo};foreground=1"
+                    },
+                    {
+                      "type": "TextView",
+                      "id": "model",
+                      "margin_left": "0dp",
+                      "layout_gravity": "center_vertical",
+                      "text": "@model= @{series}@{versionNumber}",
+                      "font_ref": "f3"
+                    },
+                    {
+                      "type": "TextView",
+                      "id": "model_versionName",
+                      "margin_left": "0dp",
+                      "layout_gravity": "center_vertical",
+                      "text": "@model=@{versionName}",
+                      "text_upper": false,
+                      "font_ref": "f4",
+                      "rect_params": {
+                        "rect_text_width_gap": 7,
+                        "rect_text_height_gap": 0,
+                        "rect_line_width": 1.8,
+                        "rect_radius": [6.4, 6.4, 6.4, 6.4, 6.4, 6.4, 6.4, 6.4],
+                        "rect_line_color": "@foreground=0",
+                        "rect_width": "wrap_content",
+                        "rect_height": "25dp"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "wmRes": {
+    "background": [
+      {
+        "name": "bg_red",
+        "icon": "@img=icon_background_red.webp",
+        "value": "@color=#FF880F10",
+        "value_mivi": "@color=#FF7D1E18",
+        "foreground": ["#BFFFFFFF", "white", "red"]
+      },
+      {
+        "name": "bg_green",
+        "icon": "@img=icon_background_green.webp",
+        "value": "@color=#FF034828",
+        "value_mivi": "@color=#FF1C472B",
+        "foreground": ["#BFFFFFFF", "white", "green"]
+      }
+    ],
+    "fonts": {
+      "f1": {
+        "size": 24.0,
+        "color": "#FFFFFFFF",
+        "typeface": "default",
+        "variation": "'wght' 401",
+        "letterSpacing": 0.05
+      },
+      "f2": {
+        "size": 24.0,
+        "color": "#FFFFFFFF",
+        "typeface": "default",
+        "variation": "'wght' 401",
+        "letterSpacing": 0.05
+      },
+      "f3": {
+        "size": 27.0,
+        "color": "#FFFFFFFF",
+        "typeface": "default",
+        "variation": "'wght' 501"
+      },
+      "f4": {
+        "size": 17.6,
+        "color": "#FFFFFFFF",
+        "typeface": "default",
+        "variation": "'wght' 401",
+        "letterSpacing": 0.05
+      }
+    }
+  }
+}
