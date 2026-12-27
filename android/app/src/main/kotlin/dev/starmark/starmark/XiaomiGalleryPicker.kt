@@ -3,7 +3,6 @@ package dev.starmark.starmark
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import dev.starmark.starmark.ui.AlbumPickerActivity
 
 /** Exported by the supplied Gallery 5.4.2.29 APK; no private provider access. */
 internal object XiaomiGalleryPicker {
@@ -20,15 +19,10 @@ internal object XiaomiGalleryPicker {
         putExtra("pick-need-origin", true)
     }
 
-    fun resolve(context: Context, multiple: Boolean, theme: String, reduceMotion: Boolean = false): Intent {
+    fun resolve(context: Context, multiple: Boolean): Intent? {
         val request = request(multiple)
         val target = context.packageManager.resolveActivity(request, PackageManager.MATCH_DEFAULT_ONLY)
         if (target?.activityInfo?.exported == true && target.activityInfo.enabled) return request
-        // Disabled/missing Gallery on other ROMs must not strand the import flow.
-        return Intent(context, AlbumPickerActivity::class.java).apply {
-            putExtra(AlbumPickerActivity.EXTRA_MULTIPLE, multiple)
-            putExtra(AlbumPickerActivity.EXTRA_THEME, theme)
-            putExtra(AlbumPickerActivity.EXTRA_REDUCE_MOTION, reduceMotion)
-        }
+        return null
     }
 }

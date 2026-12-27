@@ -19,7 +19,7 @@ internal object PhotoFrameCropper {
         @Suppress("DEPRECATION")
         val decoder = requireNotNull(BitmapRegionDecoder.newInstance(source.path, false))
         try {
-            StreamingJpeg(destination, frame.width, frame.height, 100, TiledPhotoExporter.iccProfile(space)).use { encoder ->
+            StreamingJpeg(destination, frame.width, frame.height, 100, PhotoJpeg.iccProfile(space)).use { encoder ->
                 var y = 0
                 while (y < frame.height) {
                     val rows = minOf(128, frame.height - y)

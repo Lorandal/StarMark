@@ -289,6 +289,30 @@ private fun BatchThumbnails(
 @Composable
 internal fun BatchConfirmations(state: Map<*, *>, command: UiCommand) {
     val batch = state.obj("batch")
+    // A restored queue can be unreadable before an editor exists. If another
+    // photo is still open, the failed item is deliberately not currentId.
+    val unavailableId = batch.text("unavailableId")
+    val canResolve = unavailableId.isNotBlank() && state.editable()
+    var previousTitle by remember { mutableStateOf<String?>(null) }
+    val unavailableTitle = if (unavailableId.isBlank()) previousTitle else {
+        batch.rows("items").firstOrNull { it.text("id") == unavailableId }?.text("title")?.takeIf { it.isNotBlank() }
+    }
+    if (unavailableId.isNotBlank()) SideEffect { previousTitle = unavailableTitle }
+    fun dismissUnavailable() {
+        if (canResolve) command.send("batch.dismissUnavailable")
+    }
+    ChromeDialog(unavailableId.isNotBlank(), title = "无法打开这张照片，是否从多图编辑中移除？",
+        summary = unavailableTitle,
+        onDismissRequest = ::dismissUnavailable) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(EditorSettingsDefaults.GroupSpacing)) {
+            TextButton("取消", hapticClick { dismissUnavailable() },
+                Modifier.weight(1f).testTag("batch.unavailable.cancel"), enabled = canResolve)
+            TextButton("移除", hapticClick {
+                if (canResolve) command.send("batch.remove", "id" to unavailableId)
+            }, Modifier.weight(1f).testTag("batch.unavailable.remove"), enabled = canResolve,
+                colors = ButtonDefaults.textButtonColorsPrimary(color = MiuixTheme.colorScheme.error, textColor = Color.White))
+        }
+    }
     val pending = batch.flag("confirmContent")
     fun resolve(decision: String) {
         if (pending) command.send("batch.resolveContent", "decision" to decision)
@@ -303,14 +327,17 @@ internal fun BatchConfirmations(state: Map<*, *>, command: UiCommand) {
     val name = batch.text("confirmStyle")
     val count = batch.integer("selectedCount")
     val showing = name.isNotBlank()
-    var previous by remember { mutableStateOf("" to 0) }
-    if (showing) SideEffect { previous = name to count }
-    val (displayName, displayCount) = if (showing) name to count else previous
+    var previous by remember { mutableStateOf("") }
+    val summary = when {
+        !showing -> previous
+        batch.text("confirmStyleId") == "none" -> "本次导出的 $count 张照片均不添加水印？"
+        else -> "本次导出的 $count 张照片均使用「$name」？"
+    }
+    if (showing) SideEffect { previous = summary }
     fun confirm(yes: Boolean) {
         if (showing) command.send("batch.confirmStyle", "confirmed" to yes)
     }
-    ChromeDialog(showing, title = if (displayCount > 0) "将水印应用到选中照片" else "设置批量默认水印",
-        summary = if (displayCount > 0) "用「$displayName」替换选中的 $displayCount 张照片的水印，并用于后续添加的照片" else "后续添加的照片将使用「$displayName」",
+    ChromeDialog(showing, title = "统一水印", summary = summary,
         onDismissRequest = { confirm(false) }) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(EditorSettingsDefaults.GroupSpacing)) {
             TextButton("取消", hapticClick(feedbackEnabled = showing) { confirm(false) }, Modifier.weight(1f).testTag("batch.cancelStyle"))

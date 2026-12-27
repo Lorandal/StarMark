@@ -41,7 +41,7 @@ internal object PhotoPatchRestorer {
             @Suppress("DEPRECATION")
             val patchDecoder = requireNotNull(BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, false))
             patch = patchDecoder
-            val icc = TiledPhotoExporter.iccProfile(space)
+            val icc = PhotoJpeg.iccProfile(space)
             fun strips(write: (Bitmap) -> Unit) {
                 var y = 0
                 while (y < outHeight) {

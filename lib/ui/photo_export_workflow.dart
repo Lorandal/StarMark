@@ -1,6 +1,15 @@
-part of 'native_ui_bridge.dart';
+import 'dart:async';
 
-enum _PhotoExportScope {
+import 'package:flutter/services.dart';
+import 'package:watermark_engine/watermark_engine.dart';
+
+import '../application/exporting/batch_export_runner.dart';
+import '../application/settings/ui_settings.dart';
+import '../application/editor/editor_controller.dart';
+import '../application/batch/batch_photo_session.dart';
+import 'native_errors.dart';
+
+enum PhotoExportScope {
   photo,
   privatePhoto,
   batchPhoto,
@@ -9,11 +18,6 @@ enum _PhotoExportScope {
 
   bool get isBatch => this == selection || this == failed;
 }
-
-typedef _ExportItem = ({PhotoAsset photo, EditDocument style});
-
-bool _validExportPercent(Object? value) =>
-    value is int && value >= 1 && value <= 100;
 
 // Keep the selection and the documents the user reviewed until confirmation.
 class _PhotoExportDialog {
@@ -30,8 +34,8 @@ class _PhotoExportDialog {
   });
 
   final int id;
-  final _PhotoExportScope scope;
-  final List<_ExportItem> items;
+  final PhotoExportScope scope;
+  final List<ExportItem> items;
   final bool staticOutput, options, staticRetry;
   int quality, size;
   bool embedOriginal;
@@ -85,36 +89,93 @@ class _PhotoExportDialog {
   }
 }
 
-extension _PhotoExportWorkflow on NativeUiBridge {
-  Future<void> _requestPhotoExport(
-    _PhotoExportScope scope, {
+/// Owns the confirmation lifecycle, including asynchronous estimates and
+/// explicit fallback to still export. No dialog state lives on the bridge.
+class PhotoExportWorkflow {
+  PhotoExportWorkflow({
+    required this.currentEditor,
+    required this.currentPage,
+    required this.batch,
+    required this.preferences,
+    required this.exclusive,
+    required this.publish,
+  });
+
+  final EditorController Function() currentEditor;
+  final String Function() currentPage;
+  final BatchExportRunner batch;
+  final UiSettings preferences;
+  final Future<void> Function(Future<void> Function()) exclusive;
+  final void Function() publish;
+
+  EditorController get editor => currentEditor();
+  BatchPhotoSession get _session => batch.session;
+  Map<String, dynamic> get _settings => preferences.values;
+  // The batch sheet can change size/quality for its queue without changing
+  // the user's next single save (including "导出当前照片").
+  Map<String, dynamic> _batchOverrides = const {};
+  Map<String, dynamic> get batchSettings => {..._settings, ..._batchOverrides};
+  void clearBatchSettings() => _batchOverrides = const {};
+  _PhotoExportDialog? _exportDialog;
+  int _exportDialogId = 0;
+  bool _disposed = false;
+
+  bool get hasDialog => _exportDialog != null;
+  Map<String, dynamic>? get dialogSnapshot {
+    final dialog = _exportDialog;
+    return dialog == null
+        ? null
+        : {
+            ...dialog.toJson(),
+            if (dialog.options) 'presets': _settings['exportPresets'],
+          };
+  }
+
+  void dismiss({bool force = false}) {
+    if (force || _exportDialog?.saving != true) _exportDialog = null;
+  }
+
+  void dispose() {
+    _disposed = true;
+    batch.cancel();
+    _exportDialog = null;
+  }
+
+  Future<void> request(
+    PhotoExportScope scope, {
     bool options = false,
     bool hidePlace = true,
+    EditDocument? unifiedDesign,
   }) async {
     if (_exportDialog != null) return;
     final items = scope.isBatch
         ? [
-            for (final p in _batch)
-              if (scope == _PhotoExportScope.failed
-                  ? _session.results[p.id] == '失败'
-                  : _selected.contains(p.id))
-                (photo: p, style: _session.histories[p.id]!.current),
+            for (final p in _session.photos)
+              if (scope == PhotoExportScope.failed
+                  ? batch.canRetry(p.id)
+                  : _session.selected.contains(p.id))
+                _session.exportItem(p, unifiedDesign),
           ]
-        : [scope == _PhotoExportScope.privatePhoto && hidePlace
-            ? _withoutWatermarkPlace(editor.asset, editor.document)
-            : (photo: editor.asset, style: editor.document)];
+        : [
+            scope == PhotoExportScope.privatePhoto && hidePlace
+                ? withoutWatermarkPlace(editor.asset, editor.document)
+                : (photo: editor.asset, style: editor.document),
+          ];
     if (items.isEmpty) throw const FormatException('请先选择要导出的照片');
+    final settings = scope.isBatch ? batchSettings : _settings;
     final request = _PhotoExportDialog(
       ++_exportDialogId,
       scope,
       items,
       editor.staticPhotoExport,
       options,
-      _settings['exportQualityPercent'] as int,
-      _settings['exportSizePercent'] as int,
-      scope != _PhotoExportScope.privatePhoto && _settings['exportEmbedOriginal'] == true,
+      settings['exportQualityPercent'] as int,
+      settings['exportSizePercent'] as int,
+      scope != PhotoExportScope.privatePhoto &&
+          settings['exportEmbedOriginal'] == true,
     );
-    request.unconfirmedResults = scope.isBatch || scope == _PhotoExportScope.batchPhoto
+    request.unconfirmedResults =
+        scope.isBatch || scope == PhotoExportScope.batchPhoto
         ? items.where((item) => _session.results[item.photo.id] == '待核对').length
         : 0;
     if (!options &&
@@ -159,15 +220,12 @@ extension _PhotoExportWorkflow on NativeUiBridge {
       if (!stillOpen()) return;
       request.error = request.dimensionsReady
           ? '暂时无法估算文件大小'
-          : '无法读取导出尺寸：${NativeUiBridge._errorText(e)}';
+          : '无法读取导出尺寸：${nativeErrorText(e)}';
     }
     if (stillOpen()) publish();
   }
 
-  Future<void> _handlePhotoExportDialog(
-    String action,
-    Map<String, dynamic> args,
-  ) async {
+  Future<void> handleDialog(String action, Map<String, dynamic> args) async {
     final request = _exportDialog;
     if (request == null || args['id'] != request.id || request.saving) return;
     if (action == 'export.dismiss') {
@@ -193,11 +251,10 @@ extension _PhotoExportWorkflow on NativeUiBridge {
       }
       final save = action == 'export.preset.save';
       final quality = args['quality'], size = args['size'];
-      if (save &&
-          (!_validExportPercent(quality) || !_validExportPercent(size))) {
+      if (save && (!validExportPercent(quality) || !validExportPercent(size))) {
         throw const FormatException('请输入 1–100 的整数');
       }
-      await _updateSettings(
+      await preferences.update(
         {},
         derive: () => {
           'exportPresets': [
@@ -211,7 +268,7 @@ extension _PhotoExportWorkflow on NativeUiBridge {
       return;
     }
     final quality = args['quality'], size = args['size'];
-    if (!_validExportPercent(quality) || !_validExportPercent(size)) {
+    if (!validExportPercent(quality) || !validExportPercent(size)) {
       throw const FormatException('请输入 1–100 的整数');
     }
     if (args.containsKey('embedOriginal')) {
@@ -225,11 +282,16 @@ extension _PhotoExportWorkflow on NativeUiBridge {
       request.saving = true;
       publish();
       try {
-        await _updateSettings({
+        final patch = {
           'exportQualityPercent': quality,
           'exportSizePercent': size,
           'exportEmbedOriginal': request.embedOriginal,
-        });
+        };
+        if (request.scope.isBatch) {
+          _batchOverrides = patch;
+        } else {
+          await preferences.update(patch);
+        }
         if (identical(_exportDialog, request)) _exportDialog = null;
       } finally {
         request.saving = false;
@@ -238,26 +300,37 @@ extension _PhotoExportWorkflow on NativeUiBridge {
   }
 
   Future<void> _performPhotoExport(_PhotoExportDialog request) async {
+    Future<void> writePhoto(ExportItem item) async {
+      await editor.export(
+        photo: item.photo,
+        style: item.style,
+        staticOutput: request.staticOutput,
+        embedOriginal: request.embedOriginal,
+        qualityPercent: request.quality,
+        sizePercent: request.size,
+      );
+    }
+
     if (request.scope.isBatch) {
-      await _exportBatch(request);
+      await batch.run(request.items, writePhoto);
       return;
     }
     final source = editor;
     final item = request.items.single;
-    await _exclusive(() async {
-      if (request.scope == _PhotoExportScope.batchPhoto) {
-        await flushBatch();
-        final result = await _exportBatchItem(request, item);
+    await exclusive(() async {
+      if (request.scope == PhotoExportScope.batchPhoto) {
+        await batch.flushBatch();
+        final result = await batch.writeItem(item, writePhoto);
         if (result.failure != null) throw FormatException(result.failure!);
         if (result.interruption != null) source.inform(result.interruption!);
         return;
       }
-      final page = _page;
+      final page = currentPage();
       try {
         await source.export(
           photo: item.photo,
           style: item.style,
-          privateCopy: request.scope == _PhotoExportScope.privatePhoto,
+          privateCopy: request.scope == PhotoExportScope.privatePhoto,
           embedOriginal: request.embedOriginal,
           staticOutput: request.staticOutput,
           qualityPercent: request.quality,
@@ -268,10 +341,10 @@ extension _PhotoExportWorkflow on NativeUiBridge {
         // Keep the reviewed document and options, but require a fresh explicit
         // confirmation for the loss of playback. Never change app preferences.
         if (error.code != 'motion_export' ||
-            request.scope != _PhotoExportScope.photo ||
+            request.scope != PhotoExportScope.photo ||
             request.staticOutput ||
             _disposed ||
-            page != _page ||
+            page != currentPage() ||
             source != editor ||
             item.photo.id != source.asset.id) {
           rethrow;
@@ -289,22 +362,7 @@ extension _PhotoExportWorkflow on NativeUiBridge {
         )..layouts.addAll(request.layouts);
         return;
       }
-      if (request.scope == _PhotoExportScope.photo) await source.saveDraft();
-    }, title: null);
+      if (request.scope == PhotoExportScope.photo) await source.saveDraft();
+    });
   }
-}
-
-_ExportItem _withoutWatermarkPlace(PhotoAsset photo, EditDocument style) {
-  final metadata = photo.metadata.toJson()
-    ..remove('latitude')
-    ..remove('longitude');
-  final safePhoto = PhotoAsset.fromJson({...photo.toJson(), 'metadata': metadata});
-  // Imported scenes may contain handwritten coordinates or rasterized labels.
-  // The prompt explicitly offers to omit their complete overlay.
-  final safeStyle = style.isStaruw
-      ? const EditDocument(enabled: false)
-      : style.copyWith(xiaomiOptions: {
-          ...style.xiaomiOptions, 'showLocation': false, 'locationAddress': '',
-        });
-  return (photo: safePhoto, style: safeStyle);
 }

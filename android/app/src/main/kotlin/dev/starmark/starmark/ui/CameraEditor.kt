@@ -1,7 +1,7 @@
 package dev.starmark.starmark.ui
 
+import dev.starmark.starmark.media.PortableGlassRecipe
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,7 +24,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
@@ -39,18 +38,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.window.layout.FoldingFeature
-import androidx.window.layout.WindowInfoTracker
-import kotlinx.coroutines.flow.map
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.blur.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -92,9 +86,6 @@ internal fun CameraEditorTopBar(state: Map<*, *>, command: UiCommand, sideHistor
     val ready = state.flag("ready")
     val interactive = state.editable()
     val template = state.obj("template").flag("active")
-    val batch = state.obj("batch").flag("active")
-    val saveLabel = if (batch) "完成" else "保存"
-    val saveAction = if (template) "template.save" else if (batch) "batch.done" else "photo.export"
     val density = LocalDensity.current
     val preferredSave = (34f * density.fontScale + 34f).dp
     val minimumSave = maxOf(48.dp, with(density) { 17.sp.toDp() } * 2 + 12.dp)
@@ -127,19 +118,70 @@ internal fun CameraEditorTopBar(state: Map<*, *>, command: UiCommand, sideHistor
                 CameraCircle("关闭编辑", "navigation.back", MiuixIcons.Close, ready, interactive) { command.send("navigate.back") }
                 if (!sideHistory && !wrapHistory) CameraHistoryButtons(state, command)
                 if (template) Text(state.obj("template").text("title"), modifier = Modifier.weight(1f), maxLines = 1) else Spacer(Modifier.weight(1f))
-                CameraGlassButton(saveLabel, saveAction, ready && interactive, width = saveWidth, onClick = { command.send(saveAction) }) {
-                    Text(saveLabel, fontSize = 17.sp, maxLines = 1, color = if (ready) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.disabledOnSurface)
-                }
+                PhotoEditorPrimaryAction(state, command, saveWidth, 17.sp)
                 if (template) TextButton("重置", hapticClick { command.send("template.reset") }, modifier = Modifier.testTag("template.reset"))
-                if (!template) MorphingMoreMenu(
-                    entries = remember(batch) { photoMenuEntries(batch) },
-                    onAction = { if (it == "history" || it == "saveStyle") openPanel(it) else command.send(it) },
-                    enabled = ready, interactionEnabled = interactive, modifier = Modifier.size(48.dp),
-                )
+                if (!template) PhotoEditorMoreMenu(state, command, openPanel)
             }
             if (wrapHistory) Row(horizontalArrangement = Arrangement.spacedBy(HistoryButtonSpacing)) {
                 CameraHistoryButtons(state, command)
             }
+        }
+    }
+}
+
+/** Both editor layouts keep the export entry reachable during a background job. */
+@Composable
+internal fun PhotoEditorPrimaryAction(state: Map<*, *>, command: UiCommand, width: Dp, fontSize: TextUnit) {
+    val batch = state.obj("batch")
+    val action = when {
+        state.obj("template").flag("active") -> "template.save"
+        batch.flag("active") -> "batch.openExport"
+        else -> "photo.export"
+    }
+    val running = action == "batch.openExport" && batch.flag("running")
+    val total = batch.integer("total")
+    val label = when {
+        running && total > 0 -> "${(batch.integer("completed") * 100 / total).coerceIn(0, 100)}%"
+        running -> "进度"
+        action == "batch.openExport" -> "导出"
+        else -> "保存"
+    }
+    val ready = state.flag("ready")
+    CameraGlassButton(if (running) "导出进度 $label" else label, action, ready && (state.editable() || running),
+        width = width, onClick = { command.send(action) }) {
+        Text(label, fontSize = if (running) fontSize * .84f else fontSize, maxLines = 1,
+            color = if (ready) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.disabledOnSurface)
+    }
+}
+
+@Composable
+internal fun PhotoEditorMoreMenu(state: Map<*, *>, command: UiCommand, openPanel: (String) -> Unit, glyphSize: Dp = 28.dp) {
+    val batch = state.obj("batch")
+    val active = batch.flag("active")
+    val current = batch.text("currentId")
+    var removing by remember(active, current) { mutableStateOf(false) }
+    MorphingMoreMenu(
+        entries = remember(active) { photoMenuEntries(active) },
+        onAction = {
+            when (it) {
+                "history", "saveStyle" -> openPanel(it)
+                "batch.remove" -> removing = true
+                else -> command.send(it)
+            }
+        },
+        enabled = state.flag("ready"), interactionEnabled = state.editable(), glyphSize = glyphSize,
+    )
+    if (active) ChromeDialog(removing, title = "移除当前照片？",
+        summary = "从本次批量编辑中移除，保留原始照片", onDismissRequest = { removing = false }) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(EditorSettingsDefaults.GroupSpacing)) {
+            TextButton("取消", hapticClick { removing = false }, Modifier.weight(1f).testTag("batch.remove.cancel"))
+            TextButton("移除", hapticClick {
+                if (removing && state.editable()) {
+                    removing = false
+                    command.send("batch.remove", "id" to current)
+                }
+            }, Modifier.weight(1f).testTag("batch.remove.confirm"), enabled = state.editable(),
+                colors = ButtonDefaults.textButtonColorsPrimary(color = MiuixTheme.colorScheme.error, textColor = Color.White))
         }
     }
 }
@@ -151,41 +193,8 @@ internal fun photoMenuEntries(batch: Boolean) = buildList {
         else MorphMenuEntry("photo.import", "更换照片", MiuixIcons.Image))
     add(MorphMenuEntry("history", "编辑历史", MiuixIcons.Undo))
     add(MorphMenuEntry("saveStyle", "保存水印样式", MiuixIcons.Edit))
-    if (!batch) add(MorphMenuEntry("draft.save", "保存草稿", MiuixIcons.Ok))
-}
-
-@Composable
-internal fun CameraHistoryButtons(state: Map<*, *>, command: UiCommand, glyphSize: Dp = 28.dp) {
-    val ready = state.flag("ready")
-    val interactive = state.editable()
-    val history = state.obj("history")
-    CameraCircle("撤销", "history.undo", MiuixIcons.Undo, ready && history.flag("canUndo"), interactive, glyphSize) { command.send("history.undo") }
-    CameraCircle("重做", "history.redo", MiuixIcons.Redo, ready && history.flag("canRedo"), interactive, glyphSize) { command.send("history.redo") }
-}
-
-@Composable
-internal fun CameraCircle(label: String, tag: String, icon: ImageVector, available: Boolean, interactive: Boolean, glyphSize: Dp = 28.dp, onClick: () -> Unit) {
-    CameraGlassButton(label, tag, available && interactive, onClick = onClick) {
-        Icon(icon, null, Modifier.size(glyphSize), tint = if (available) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.disabledOnSurface)
-    }
-}
-
-/** Layout owns the 48dp bounds; press feedback transforms only the rendered shell. */
-@Composable
-internal fun CameraGlassButton(label: String, tag: String, enabled: Boolean, width: androidx.compose.ui.unit.Dp = 48.dp, onClick: () -> Unit, content: @Composable () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    Box(
-        Modifier.size(width, 48.dp).testTag(tag)
-            .semantics { contentDescription = label }
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button,
-                onClick = hapticClick(feedbackEnabled = tag != "navigation.back", onClick = onClick)),
-        contentAlignment = Alignment.Center,
-    ) {
-        ChromeSurface(Modifier.fillMaxSize().padding(2.dp).stockPress(interaction, StockPressKind.Banner, enabled), cornerRadius = 22.dp,
-            cornerKind = if (width == 48.dp) CornerKind.Circle else CornerKind.Capsule) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { content() }
-        }
-    }
+    if (batch) add(MorphMenuEntry("batch.remove", "移除当前照片", MiuixIcons.Delete))
+    else add(MorphMenuEntry("draft.save", "保存草稿", MiuixIcons.Ok))
 }
 
 @Composable
@@ -315,29 +324,6 @@ internal fun EditorPhotoWithTray(
 }
 
 @Composable
-internal fun separatingEditorFold(): FoldingFeature? {
-    val activity = LocalActivity.current ?: return null
-    val changes = remember(activity) {
-        WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity).map { info ->
-            info.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull {
-                it.isSeparating || it.occlusionType == FoldingFeature.OcclusionType.FULL
-            }
-        }
-    }
-    return changes.collectAsStateWithLifecycle(initialValue = null).value
-}
-
-internal fun FoldingFeature.relativeTo(origin: Offset, density: androidx.compose.ui.unit.Density): EditorFold = with(density) {
-    if (orientation == FoldingFeature.Orientation.VERTICAL)
-        EditorFold(true, (bounds.left - origin.x).toDp().value, (bounds.right - origin.x).toDp().value)
-    else EditorFold(false, (bounds.top - origin.y).toDp().value, (bounds.bottom - origin.y).toDp().value)
-}
-
-internal fun Modifier.inEditorPane(bounds: EditorPaneBounds, parent: EditorPaneBounds? = null) =
-    absoluteOffset((bounds.left - (parent?.left ?: 0f)).dp, (bounds.top - (parent?.top ?: 0f)).dp)
-        .size(bounds.width.dp, bounds.height.dp)
-
-@Composable
 private fun InlineEditorTools(
     state: Map<*, *>, command: UiCommand, tool: String, nested: String?,
     open: (String) -> Unit, closeNested: () -> Unit, modifier: Modifier, styleRequest: Int, sideBySide: Boolean, trailingTabs: Boolean,
@@ -444,7 +430,7 @@ private fun CameraWatermarkControls(state: Map<*, *>, command: UiCommand, openPa
     val editable = state.editable()
     val accent = CameraWatermarkYellow
     val native = state.obj("native")
-    val canChooseStyle = nativeStyleChoicesAvailable(native, LocalStarMarkEffects.current.systemGlassSupported || PortablePhotoGlass.supported())
+    val canChooseStyle = nativeStyleChoicesAvailable(native, LocalStarMarkEffects.current.systemGlassSupported || PortableGlassRecipe.supported(android.os.Build.VERSION.SDK_INT))
     Column(modifier, verticalArrangement = if (sideBySide) Arrangement.spacedBy(8.dp) else Arrangement.SpaceEvenly) {
         CameraWatermarkQuickControls(state, command, accent) {
             CameraStyleOption(available = enabled && canChooseStyle, editable = editable) { openPanel("styleOptions") }
@@ -487,40 +473,6 @@ private fun CameraWatermarkControls(state: Map<*, *>, command: UiCommand, openPa
             }
         }
 
-    }
-}
-
-@Composable
-internal fun CameraWatermarkQuickControls(state: Map<*, *>, command: UiCommand, accent: Color, locationLabel: String? = null, sidePadding: Dp = 16.dp, faceHeight: Dp? = null, trailing: @Composable () -> Unit) {
-    val enabled = state.obj("document").flag("enabled", true)
-    val native = state.obj("native")
-    val editable = state.editable()
-    val options = state.obj("document").obj("xiaomiOptions")
-    val metadata = state.obj("photo").obj("metadata")
-    val supportsTime = native.flag("enabled") && native.flag("supportsTime")
-    val supportsLocation = native.flag("enabled") && native.flag("supportsLocation")
-    val hasTime = native.flag("timeAvailable", metadata.text("dateTime").isNotBlank())
-    val locationTitle = locationLabel ?: if (native.text("locationKind") == "address") "地址" else "经纬度"
-    val hasLocation = native.flag("locationAvailable")
-    val locationReason = native.text("locationUnavailableReason").takeIf { it.isNotEmpty() }
-    // Keep the controls mounted across templates. Unsupported options are disabled,
-    // so rapid selection cannot remove/recreate the entire row or its glass source.
-    Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = sidePadding), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CameraWatermarkOption(
-                "时间", "editor.showTime", MiuixIcons.Timer, options.flag("showTime", true),
-                available = enabled && supportsTime && hasTime, editable = editable,
-                unavailableReason = if (!supportsTime) "此水印不支持时间开关" else if (!hasTime) "照片没有拍摄时间" else null, accent = accent, faceHeight = faceHeight,
-            ) { command.patch("拍摄时间显示", "xiaomiOptions" to mapOf("showTime" to !options.flag("showTime", true))) }
-            CameraWatermarkOption(
-                locationTitle, "editor.showLocation", MiuixIcons.Location, options.flag("showLocation", true),
-                available = enabled && supportsLocation && hasLocation, editable = editable,
-                unavailableReason = if (!supportsLocation) "此水印不支持位置开关" else locationReason, accent = accent, faceHeight = faceHeight,
-            ) { command.patch("${locationTitle}显示", "xiaomiOptions" to mapOf("showLocation" to !options.flag("showLocation", true))) }
-            }
-            trailing()
-        }
     }
 }
 
@@ -572,41 +524,5 @@ private fun CameraNoWatermark(selected: Boolean, enabled: Boolean, accent: Color
         val face = Modifier.fillMaxSize().padding(4.dp)
         Icon(ReferenceIcons.NoneBackground, null, face, tint = MiuixTheme.colorScheme.surfaceContainerHigh)
         Icon(ReferenceIcons.None, null, face, tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-    }
-}
-
-@Composable
-internal fun CameraWatermarkOption(title: String, tag: String, icon: ImageVector, selected: Boolean, available: Boolean, editable: Boolean, unavailableReason: String?, accent: Color, stateLabel: String? = null, faceHeight: Dp? = null, onClick: () -> Unit) {
-    // A short resource/command lock blocks input without flashing the established
-    // selected appearance. Only actual capability or metadata changes affect color.
-    val enabled = available && editable
-    val interactionSource = remember { MutableInteractionSource() }
-    val foreground = when {
-        !available -> MiuixTheme.colorScheme.disabledOnSurface
-        selected -> Color(0xE6000000)
-        else -> MiuixTheme.colorScheme.onSurface
-    }
-    Box(
-        Modifier.heightIn(min = 48.dp)
-            .clickable(interactionSource = interactionSource, indication = null, enabled = enabled, role = Role.Switch,
-                onClick = hapticClick(toggleHaptic(selected), onClick = onClick))
-            .semantics {
-                toggleableState = if (selected) ToggleableState.On else ToggleableState.Off
-                stateDescription = unavailableReason ?: stateLabel ?: if (selected) "已显示" else "已隐藏"
-            }
-            .testTag(tag),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            Modifier.background(if (selected && available) accent else MiuixTheme.colorScheme.surfaceContainer, MiuixCornerShape.Capsule)
-                .then(if (faceHeight != null) Modifier.widthIn(min = if (tag == "editor.showLocation") 81.dp else 68.dp)
-                    .heightIn(min = faceHeight).padding(start = 9.dp, end = 13.dp)
-                    else Modifier.padding(start = 8.dp, end = 12.dp, top = 4.dp, bottom = 4.dp)),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-        ) {
-            Icon(icon, null, Modifier.size(16.dp), tint = foreground)
-            Text(title, fontSize = 13.sp, color = foreground, maxLines = 1)
-        }
     }
 }

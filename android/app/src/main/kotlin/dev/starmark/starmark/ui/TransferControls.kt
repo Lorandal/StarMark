@@ -3,9 +3,6 @@ package dev.starmark.starmark.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyGridScope
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -13,22 +10,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.starmark.starmark.ui.g2.LinearProgressIndicator
 import java.util.Locale
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-internal data class TransferAction(val label: String, val tag: String, val action: String, val enabled: Boolean = true)
+internal data class TransferAction(
+    val label: String, val tag: String, val action: String, val enabled: Boolean = true,
+    val args: Map<String, Any?> = emptyMap(),
+)
 
 /** Same adaptive pair as import results. Size both hit areas to the longer label. */
 @Composable
 internal fun TransferActions(
-    secondary: TransferAction, primary: TransferAction, command: UiCommand, standalonePrimary: Boolean = false,
+    secondary: TransferAction, primary: TransferAction, command: UiCommand,
 ) {
     val gap = EditorSettingsDefaults.GroupSpacing
     val touch = EditorSettingsDefaults.TouchTarget
@@ -40,15 +38,15 @@ internal fun TransferActions(
     }
     val padding = ButtonDefaults.InsideMargin
     val direction = LocalLayoutDirection.current
-    val required = maxOf(touch, width + padding.calculateStartPadding(direction) + padding.calculateEndPadding(direction))
+    val horizontal = padding.calculateStartPadding(direction) + padding.calculateEndPadding(direction)
+    // Leave at least a touch target of breathing room inside each padded action.
+    // At accessibility scales the system's nonlinear font conversion can otherwise
+    // leave a pair of short labels squeezed against each other in narrow sheets.
+    val required = maxOf(width + horizontal, (touch + horizontal) * LocalDensity.current.fontScale.coerceAtLeast(1f))
     val buttons: @Composable (Modifier) -> Unit = { slot ->
-        TextButton(secondary.label, hapticClick(feedbackEnabled = secondary.enabled) { command.send(secondary.action) },
+        TextButton(secondary.label, hapticClick(feedbackEnabled = secondary.enabled) { command(secondary.action, secondary.args) },
             slot.testTag(secondary.tag), enabled = secondary.enabled, minHeight = touch)
-        if (standalonePrimary) {
-            MainButton(primary.label, primary.tag, primary.enabled, slot.heightIn(min = touch), glassMaterial = true) {
-                command.send(primary.action)
-            }
-        } else TextButton(primary.label, hapticClick(feedbackEnabled = primary.enabled) { command.send(primary.action) },
+        TextButton(primary.label, hapticClick(feedbackEnabled = primary.enabled) { command(primary.action, primary.args) },
             slot.testTag(primary.tag), enabled = primary.enabled, minHeight = touch, colors = ButtonDefaults.textButtonColorsPrimary())
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -61,71 +59,13 @@ internal fun TransferActions(
 }
 
 @Composable
-private fun TransferProgress(progress: Float?, tag: String) {
+internal fun TransferProgress(progress: Float?, tag: String) {
     val fraction = if (progress == null || LocalStarMarkEffects.current.reduceMotion) progress else {
         val spec = stockPressSpring(false)
         animateFloatAsState(progress, spring(spec.damping, spec.stiffness, visibilityThreshold = .001f),
             label = "transferProgress").value
     }
     LinearProgressIndicator(Modifier.fillMaxWidth().testTag(tag), progress = fraction)
-}
-
-/** The grid retains its first visible photo. Running actions stay outside the
- * scroll area, including when export starts from the last of hundreds of photos. */
-@Composable
-internal fun BoxWithConstraintsScope.BatchPhotoGrid(
-    columns: Int, inset: PaddingValues, state: Map<*, *>, command: UiCommand, content: LazyGridScope.() -> Unit,
-) {
-    val running = state.obj("batch").flag("running")
-    val gap = EditorSettingsDefaults.GroupSpacing
-    val direction = LocalLayoutDirection.current
-    val start = inset.calculateStartPadding(direction)
-    val end = inset.calculateEndPadding(direction)
-    val top = inset.calculateTopPadding()
-    val bottom = inset.calculateBottomPadding()
-    val available = (maxHeight - top - bottom).coerceAtLeast(0.dp)
-    Column(Modifier.fillMaxSize()) {
-        LazyVerticalGrid(columns = GridCells.Fixed(columns), modifier = Modifier.fillMaxWidth().weight(1f).testTag("screen.batch"),
-            contentPadding = if (running) PaddingValues(start, top, end, gap) else inset,
-            verticalArrangement = Arrangement.spacedBy(gap), horizontalArrangement = Arrangement.spacedBy(gap),
-            content = content)
-        if (running) Box(Modifier.padding(start = start, end = end, bottom = bottom).heightIn(max = available)) {
-            BatchProgressCard(state, command)
-        }
-    }
-}
-
-@Composable
-internal fun BatchProgressCard(state: Map<*, *>, command: UiCommand) {
-    val batch = state.obj("batch")
-    val running = batch.flag("running")
-    val completed = batch.integer("completed")
-    val total = batch.integer("total")
-    val failed = batch.integer("failed")
-    val gap = EditorSettingsDefaults.GroupSpacing
-    EditorSettingsCard(Modifier.testTag("batch.progress"), insideMargin = PaddingValues(EditorSettingsDefaults.RowInset)) {
-        // If a split window leaves very little height, open at the buttons and
-        // allow the whole card to scroll. Completed cards live inside the grid.
-        val scroll = if (running) Modifier.verticalScroll(rememberScrollState(), reverseScrolling = true) else Modifier
-        Column(Modifier.fillMaxWidth().then(scroll), verticalArrangement = Arrangement.spacedBy(gap)) {
-            Text(when {
-                running -> if (total > 0) "正在导出 $completed / $total" else "正在导出"
-                batch.flag("cancelled") -> "已停止后续导出"
-                else -> "批量导出完成"
-            }, fontSize = 17.sp, fontWeight = FontWeight.Medium)
-            TransferProgress(if (total > 0) (completed.toFloat() / total).coerceIn(0f, 1f) else null, "batch.progress.bar")
-            Column {
-                SupportingText("已保存 ${(completed - failed).coerceAtLeast(0)} 张 · 失败 $failed 张")
-                if (running) SupportingText(exportStageLabel(state.obj("export").text("stage")))
-                if (running && state.obj("export").flag("highResolution")) SupportingText(HIGH_RESOLUTION_EXPORT_NOTICE)
-            }
-            if (running) TransferActions(
-                TransferAction("停止后续照片", "batch.cancel", "batch.cancel"),
-                TransferAction("后台导出", "batch.background", "batch.background"),
-                command, standalonePrimary = true,
-            )
-        }
-    }
 }
 
 private fun Map<*, *>.downloadFraction(): Double? {

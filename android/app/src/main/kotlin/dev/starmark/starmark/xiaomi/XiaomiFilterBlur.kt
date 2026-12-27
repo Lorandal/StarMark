@@ -3,7 +3,7 @@ package dev.starmark.starmark.xiaomi
 import android.graphics.Bitmap
 import android.os.Build
 import com.xiaomi.milab.filtersdk.CandySDK
-import dev.starmark.starmark.ui.PhotoMaterialBitmap
+import dev.starmark.starmark.media.PhotoMaterialBitmap
 import kotlin.math.max
 import kotlin.math.min
 

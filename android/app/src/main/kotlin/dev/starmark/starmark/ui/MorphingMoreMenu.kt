@@ -16,7 +16,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -33,10 +32,6 @@ import kotlin.math.max
 
 @Immutable
 data class MorphMenuEntry(val id: String, val label: String, val icon: ImageVector? = null, val enabled: Boolean = true, val tag: String? = null)
-
-/** Raw, caller-local dp tracks for native Compose integration tests; no accessibility prose. */
-internal val MorphMenuGeometryKey = SemanticsPropertyKey<List<Float>>("StarMarkMorphGeometry")
-internal val MorphMenuMaterialKey = SemanticsPropertyKey<Float>("StarMarkMorphMaterial")
 
 /** The trigger stays fixed; the menu morphs in the same Activity window above the photo. */
 @Composable

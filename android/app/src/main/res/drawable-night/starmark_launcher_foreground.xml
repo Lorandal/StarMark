@@ -1,0 +1,4 @@
+<!-- 60% wordmark width x 1.5 adaptive expansion x 86.805556% = 400/512. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/starmark_splash_logo"
+    android:inset="6.597222%" />

@@ -6,7 +6,7 @@
              the Flutter engine draws its first frame -->
         <item name="android:windowBackground">@color/miuix_window_background</item>
         <item name="android:windowSplashScreenBackground">@color/miuix_window_background</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/starmark_splash_logo</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/starmark_splash_honey</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:navigationBarDividerColor">@android:color/transparent</item>

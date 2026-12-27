@@ -137,8 +137,6 @@ private fun FoldGalleryBody(state: Map<*, *>, command: UiCommand, dialog: (Strin
         val baselineMid = y * 885.5f
         val baselineChips = railBottom - (48.dp + 27.dp) / 2
         val halfViewport = minOf(baselineMid - (faceTop + 44.dp + 10.dp), baselineChips - 12.dp - baselineMid)
-        val batch = state.obj("batch")
-        val batchActive = batch.flag("active")
         val photoTop = baselineMid - halfViewport
         val photoSlotHeight = (halfViewport * 2).coerceAtLeast(1.dp)
         val liftPx = with(density) { photoLift.roundToPx() }
@@ -257,16 +255,10 @@ private fun FoldGalleryBody(state: Map<*, *>, command: UiCommand, dialog: (Strin
             }
             val saveFace = 44.dp * (162f / 112f)
             Box(Modifier.absoluteOffset(axis - 22.dp - x * 20 - saveFace - 2.dp, faceTop - 2.dp)) {
-                val saveAction = if (batchActive) "batch.done" else "photo.export"
-                val saveLabel = if (batchActive) "完成" else "保存"
-                CameraGlassButton(saveLabel, saveAction, ready && editable, saveFace + 4.dp, { command.send(saveAction) }) {
-                    Text(saveLabel, fontSize = 15.75.sp, maxLines = 1)
-                }
+                PhotoEditorPrimaryAction(state, command, saveFace + 4.dp, 15.75.sp)
             }
             Box(Modifier.absoluteOffset(axis - 24.dp, faceTop - 2.dp)) {
-                MorphingMoreMenu(remember(batchActive) { photoMenuEntries(batchActive) },
-                    onAction = { if (it == "history" || it == "saveStyle") dialog(it) else command.send(it) },
-                    enabled = ready, interactionEnabled = editable, glyphSize = 22.dp)
+                PhotoEditorMoreMenu(state, command, dialog, glyphSize = 22.dp)
             }
         }
     }

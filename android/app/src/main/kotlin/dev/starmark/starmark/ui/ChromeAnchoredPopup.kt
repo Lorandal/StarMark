@@ -30,6 +30,10 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
+/** Raw, caller-local dp tracks for native Compose integration tests; no accessibility prose. */
+internal val MorphMenuGeometryKey = SemanticsPropertyKey<List<Float>>("StarMarkMorphGeometry")
+internal val MorphMenuMaterialKey = SemanticsPropertyKey<Float>("StarMarkMorphMaterial")
+
 /** Position/size change in layout, so native backdrop sampling stays in screen coordinates. */
 @Composable
 internal fun ChromeAnchoredPopup(

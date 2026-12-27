@@ -81,10 +81,21 @@ internal object EditorStripDefaults {
 @Composable
 internal fun WatermarkPickerPage(state: Map<*, *>, command: UiCommand, chromeInsets: PaddingValues = PaddingValues(),
     galleryRightInset: Dp = 0.dp, editSelectedInPhoto: (() -> Unit)? = null) {
-    val enabled = state.obj("document").flag("enabled", true)
     val rows = styleRows(state)
     val standalone = editSelectedInPhoto == null
-    val selecting = standalone && state.obj("watermarkSelection").flag("active")
+    val unified = standalone && state.text("returnPage") == "batch"
+    val unifiedId = state.obj("batch").text("unifiedId")
+    // Reopening a picker set to "none" starts with the switch off. Turning it on
+    // only exposes the choices; the current photo and its draft remain untouched.
+    var browsing by remember(unified, unifiedId) { mutableStateOf(unifiedId != "none") }
+    val enabled = if (unified) browsing else state.obj("document").flag("enabled", true)
+    val selecting = standalone && !unified && state.obj("watermarkSelection").flag("active")
+    fun selected(row: Map<*, *>): Boolean = when {
+        selecting -> row.flag("checked")
+        unified -> enabled && row.text("id") == unifiedId
+        else -> enabled && row.flag("selected")
+    }
+    val bottom = if (unified) 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 24.dp
     val groups = remember(rows, state.obj("settings"), selecting) { watermarkGroups(rows, state.obj("settings"), !selecting) }
     val rowPadding = if (standalone) PaddingValues(0.dp)
         else PaddingValues.Absolute(left = 18.dp, right = maxOf(18.dp, galleryRightInset))
@@ -93,17 +104,24 @@ internal fun WatermarkPickerPage(state: Map<*, *>, command: UiCommand, chromeIns
         fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium
     ) else MiuixTheme.textStyles.subtitle
     LazyColumn(Modifier.fillMaxSize().testTag("screen.watermarks"),
-        contentPadding = PaddingValues(top = if (standalone) 4.dp else 12.dp, bottom = 24.dp).withChromeInsets(chromeInsets),
+        contentPadding = PaddingValues(top = if (standalone) 4.dp else 12.dp, bottom = bottom).withChromeInsets(chromeInsets),
         verticalArrangement = Arrangement.spacedBy(if (standalone) 38.dp else 28.dp)) {
         if (standalone) item(key = "enabled") {
             EditorSettingsCard(Modifier.padding(horizontal = EditorSettingsDefaults.PageInset)) {
-                SwitchPreference(enabled, { command.patch("照片水印开关", "enabled" to it) }, "照片水印",
+                SwitchPreference(enabled, {
+                    when {
+                        !unified -> command.patch("照片水印开关", "enabled" to it)
+                        it -> browsing = true
+                        else -> command.send("style.apply", "id" to "none")
+                    }
+                }, "照片水印",
                     enabled = state.editable() && !selecting, modifier = Modifier.testTag("watermarks.enabled"))
             }
         }
+        if (unified && !enabled) return@LazyColumn
         groups.forEach { (category, group) ->
             item(key = "group.$category") {
-                val initialIndex = if (standalone && enabled && !selecting) group.indexOfFirst { it.flag("selected") }.coerceAtLeast(0) else 0
+                val initialIndex = if (standalone && enabled && !selecting) group.indexOfFirst(::selected).coerceAtLeast(0) else 0
                 val scrollState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
                 Column(verticalArrangement = Arrangement.spacedBy(if (standalone) 8.dp else 12.dp)) {
                     Text(watermarkGroupTitle(category, group.first()), style = titleStyle,
@@ -116,17 +134,18 @@ internal fun WatermarkPickerPage(state: Map<*, *>, command: UiCommand, chromeIns
                             val previewHeight = if (row.text("id").startsWith("factory-")) (160f / 1.25f + 16f).dp
                                 else if (category == "film") 216.dp else 176.dp
                             Column {
-                                WatermarkTile(row, if (selecting) row.flag("checked") else enabled && row.flag("selected"),
+                                WatermarkTile(row, selected(row),
                                     176.dp, MiuixTheme.colorScheme.primary, state.editable(), height = previewHeight,
                                     modifier = Modifier.semantics { collectionItemInfo = CollectionItemInfo(0, 1, index, 1) },
-                                    library = true, selecting = selecting,
+                                    library = true, selecting = selecting, editOnReselect = !unified,
                                     tileId = if (category == row.text("category", "custom")) row.text("id") else "$category.${row.text("id")}",
-                                    onLongClick = if (standalone) ({ command.send("watermark.selection.begin", "id" to row.text("id")) }) else null) {
+                                    onLongClick = if (standalone && !unified) ({ command.send("watermark.selection.begin", "id" to row.text("id")) }) else null) {
                                     if (selecting) command.send("watermark.selection.toggle", "id" to row.text("id"))
                                     else if (row.flag("preserve")) command.send("style.describe", "id" to row.text("id"))
-                                    else if (enabled && row.flag("selected")) {
+                                    else if (unified) command.send("style.apply", "id" to row.text("id"))
+                                    else if (selected(row)) {
                                         if (editSelectedInPhoto != null) editSelectedInPhoto() else command.send("template.edit", "id" to row.text("id"))
-                                    } else command.send("style.apply", "id" to row.text("id"), "stayOnPage" to (!standalone || state.text("returnPage") != "batch"))
+                                    } else command.send("style.apply", "id" to row.text("id"), "stayOnPage" to true)
                                 }
                                 if (row.flag("preserve")) SupportingText("仅保留原包", Modifier.padding(horizontal = 12.dp, vertical = 4.dp).testTag("watermark.preserve.${row.text("id")}"))
                             }
@@ -140,7 +159,7 @@ internal fun WatermarkPickerPage(state: Map<*, *>, command: UiCommand, chromeIns
 }
 
 @Composable
-internal fun WatermarkTile(row: Map<*, *>, selected: Boolean, edge: Dp, accent: Color, enabled: Boolean, height: Dp = edge, modifier: Modifier = Modifier, library: Boolean = false, selecting: Boolean = false, tileId: String = row.text("id"), onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+internal fun WatermarkTile(row: Map<*, *>, selected: Boolean, edge: Dp, accent: Color, enabled: Boolean, height: Dp = edge, modifier: Modifier = Modifier, library: Boolean = false, selecting: Boolean = false, editOnReselect: Boolean = true, tileId: String = row.text("id"), onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val strip = height == EditorStripDefaults.FrameHeight
     val image = if (strip) row.text("stripImage", row.text("image")) else row.text("image")
     val inset = if (library) 8.dp else EditorStripDefaults.Inset
@@ -152,7 +171,7 @@ internal fun WatermarkTile(row: Map<*, *>, selected: Boolean, edge: Dp, accent: 
     val clickLabel = when {
         selecting && selected -> "取消选择水印"
         !selecting && library && row.flag("preserve") -> "查看原包说明"
-        !selecting && library && selected -> "编辑模板"
+        !selecting && library && selected && editOnReselect -> "编辑模板"
         else -> "选择水印"
     }
     Box(
@@ -181,7 +200,7 @@ internal fun WatermarkTile(row: Map<*, *>, selected: Boolean, edge: Dp, accent: 
             val visible by remember { derivedStateOf { strength.value > 0f } }
             if (selected || visible) Box(Modifier.matchParentSize().graphicsLayer { alpha = strength.value }
                 .border(4.dp, accent, shape)) {
-                if (!row.flag("preserve")) LibraryEditIcon(Modifier.align(Alignment.Center).size(28.dp)
+                if (editOnReselect && !row.flag("preserve")) LibraryEditIcon(Modifier.align(Alignment.Center).size(28.dp)
                     .then(if (selected) Modifier.testTag("watermarks.edit.$tileId") else Modifier))
             }
         } else if (selected) Box(Modifier.matchParentSize()) {

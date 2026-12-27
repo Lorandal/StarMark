@@ -10,7 +10,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.unit.Dp
-import dev.starmark.starmark.ui.G2CornerProfile
+import dev.starmark.starmark.geometry.G2CornerProfile
 
 @Composable
 fun Modifier.squircleBorder(

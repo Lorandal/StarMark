@@ -1,0 +1,55 @@
+/// Resource names shared by the archive builder and the rendering cache.
+abstract final class ModelAssetCatalog {
+  static const materialPrefix = 'materials/17_ultra_by_leica/';
+  // Accepted only when reading older packages; never bundled or used to render.
+  static const retiredKeys = [
+    'leica/Leica.svg',
+    '${materialPrefix}xiaomi_74380B.webp',
+    '${materialPrefix}xiaomi_B66E18.webp',
+    '${materialPrefix}xiaomi_CCFFFFFF_shadow.webp',
+    '${materialPrefix}xiaomi_CE9238.webp',
+    '${materialPrefix}xiaomi_DE1010.webp',
+    '${materialPrefix}xiaomi_E2433B.webp',
+    '${materialPrefix}xiaomi_E6A54F.webp',
+    '${materialPrefix}xiaomi_F4CA32.webp',
+    '${materialPrefix}xiaomi_F6C566.webp',
+    '${materialPrefix}xiaomi_FFE099.webp',
+    '${materialPrefix}xiaomi_FFF383.webp',
+    '${materialPrefix}xiaomi_black.webp',
+    '${materialPrefix}xiaomi_black_shadow.webp',
+    '${materialPrefix}xiaomi_white.webp',
+    '${materialPrefix}xiaomi_white_shadow.webp',
+    '${materialPrefix}xiaomi_yellow.webp',
+  ];
+  static const resourceKeys = assetKeys;
+  static const assetKeys = <String>[
+    'models/Brand/Xiaomi.svg',
+    'models/Brand/REDMI.svg',
+    'models/0-9, S, T/0.svg',
+    'models/0-9, S, T/1.svg',
+    'models/0-9, S, T/2.svg',
+    'models/0-9, S, T/3.svg',
+    'models/0-9, S, T/4.svg',
+    'models/0-9, S, T/5.svg',
+    'models/0-9, S, T/6.svg',
+    'models/0-9, S, T/7.svg',
+    'models/0-9, S, T/8.svg',
+    'models/0-9, S, T/9.svg',
+    'models/0-9, S, T/S.svg',
+    'models/0-9, S, T/T.svg',
+    'models/0-9, S, T/X.svg',
+    'models/Model/Civi.svg',
+    'models/Model/Fold.svg',
+    'models/Model/Max.svg',
+    'models/Model/MIX Flip.svg',
+    'models/Model/MIX Fold.svg',
+    'models/Model/Pad.svg',
+    'models/Model/Pro.svg',
+    'models/Model/Ultra.svg',
+    'models/Model/Lite.svg',
+    'models/Model/Ti.svg',
+    'models/Model/by Leica.svg',
+    'leica/MarkC.svg',
+    'leica/MarkS.svg',
+  ];
+}

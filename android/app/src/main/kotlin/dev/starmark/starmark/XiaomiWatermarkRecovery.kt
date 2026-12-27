@@ -1,5 +1,6 @@
 package dev.starmark.starmark
 
+import dev.starmark.starmark.geometry.PhotoLimits
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -127,10 +128,10 @@ internal object XiaomiWatermarkRecovery {
             require(!sourceHdr || (Build.VERSION.SDK_INT >= 34 && hdr.hasGainmap == true)) { "外框 HDR 增益图无法解码" }
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(source.path, bounds)
-            checkDimensions(bounds.outWidth, bounds.outHeight, TiledPhotoExporter.MAX_PIXELS)
+            checkDimensions(bounds.outWidth, bounds.outHeight, PhotoLimits.MAX_PIXELS)
             frame.validate(bounds.outWidth, bounds.outHeight)
-            checkDimensions(frame.width, frame.height, TiledPhotoExporter.SOURCE_PIXELS)
-            val stream = bounds.outWidth.toLong() * bounds.outHeight + frame.width.toLong() * frame.height > 32_000_000L
+            checkDimensions(frame.width, frame.height, PhotoLimits.SOURCE_PIXELS)
+            val stream = bounds.outWidth.toLong() * bounds.outHeight + frame.width.toLong() * frame.height > PhotoLimits.BITMAP_PIXELS
             require(exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, 1) in 0..1) { "旋转外框坐标尚未验证" }
             return Plan(length, modified, exif, ByteArray(0), "madrid_frame", bounds.outWidth, bounds.outHeight,
                 hdr = sourceHdr, motion = container.motion != null, frame = frame, streamFrame = stream)
@@ -147,8 +148,8 @@ internal object XiaomiWatermarkRecovery {
                 require(meta.patch == null && meta.blocks.size == 1) { "组合恢复块尚未验证" }
                 val canvas = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(source.path, canvas)
-                checkDimensions(canvas.outWidth, canvas.outHeight, TiledPhotoExporter.MAX_PIXELS)
-                checkDimensions(frame.width, frame.height, TiledPhotoExporter.SOURCE_PIXELS)
+                checkDimensions(canvas.outWidth, canvas.outHeight, PhotoLimits.MAX_PIXELS)
+                checkDimensions(frame.width, frame.height, PhotoLimits.SOURCE_PIXELS)
                 frame.validate(canvas.outWidth, canvas.outHeight)
                 require(exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, 1) in 0..1 &&
                     bounds.outWidth == frame.width && bounds.outHeight == frame.height) { "完整原图与外框恢复区域不符" }
@@ -176,7 +177,7 @@ internal object XiaomiWatermarkRecovery {
         val patch = meta.patch ?: error("没有完整原图或原始局部图像")
         val sourceBounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(source.path, sourceBounds)
-        checkDimensions(sourceBounds.outWidth, sourceBounds.outHeight, TiledPhotoExporter.SOURCE_PIXELS)
+        checkDimensions(sourceBounds.outWidth, sourceBounds.outHeight, PhotoLimits.SOURCE_PIXELS)
         for ((tag, expected) in listOf(ExifInterface.TAG_PIXEL_X_DIMENSION to sourceBounds.outWidth, ExifInterface.TAG_PIXEL_Y_DIMENSION to sourceBounds.outHeight)) {
             val declared = exif.getAttributeInt(tag, 0)
             require(declared == 0 || declared == expected) { "照片尺寸与相机元数据不符" }
@@ -191,7 +192,7 @@ internal object XiaomiWatermarkRecovery {
         val bytes = readBlock(source, patch.block.range(length, container.jpegEnd))
         require(jpegEnd(bytes) == bytes.size || isCompletePng(bytes)) { "局部图像编码不完整" }
         val patchBounds = bounds(bytes)
-        checkDimensions(patchBounds.outWidth, patchBounds.outHeight, TiledPhotoExporter.SOURCE_PIXELS)
+        checkDimensions(patchBounds.outWidth, patchBounds.outHeight, PhotoLimits.SOURCE_PIXELS)
         val workingPixels = sourceBounds.outWidth.toLong() * sourceBounds.outHeight * (if (rotation == 0) 1 else 2) +
             patchBounds.outWidth.toLong() * patchBounds.outHeight
         val matrix = patch.matrix(sourceBounds.outWidth, sourceBounds.outHeight, rotation, patchBounds.outWidth, patchBounds.outHeight)
@@ -345,7 +346,7 @@ internal object XiaomiWatermarkRecovery {
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, this)
         // Xiaomi's marketed 200MP mode is actually 201,326,592 pixels.
         // Large pixel patches are region decoded; complete originals are copied as compressed bytes.
-        checkDimensions(outWidth, outHeight, 210_000_000L)
+        checkDimensions(outWidth, outHeight, PhotoLimits.SOURCE_PIXELS)
     }
 
     private fun decodeSample(bytes: ByteArray, width: Int, height: Int): Bitmap {
@@ -383,4 +384,3 @@ internal object XiaomiWatermarkRecovery {
         return -1
     }
 }
-

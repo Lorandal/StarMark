@@ -1,5 +1,6 @@
 package dev.starmark.starmark.ui
 
+import dev.starmark.starmark.media.PortableGlassRecipe
 import dev.starmark.starmark.ui.g2.SwitchPreference
 
 import androidx.activity.compose.BackHandler
@@ -18,54 +19,36 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.More
 import top.yukonga.miuix.kmp.icon.extended.Image
 import top.yukonga.miuix.kmp.icon.extended.ChevronForward
 import top.yukonga.miuix.kmp.icon.extended.Delete
 import top.yukonga.miuix.kmp.icon.extended.SelectAll
 import top.yukonga.miuix.kmp.preference.*
-import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import dev.starmark.starmark.BuildConfig
-import dev.starmark.starmark.xiaomi.XiaomiFilterBlur
 import java.util.zip.GZIPInputStream
 
 @Composable
@@ -142,42 +125,6 @@ internal fun HomePage(state: Map<*, *>, command: UiCommand, chromeInsets: Paddin
 }
 
 @Composable
-internal fun DraftDeleteDialog(ids: List<String>?, busy: Boolean, onDismiss: () -> Unit, onConfirm: (List<String>) -> Unit) {
-    LibraryDeleteDialog(ids, busy, "草稿", "份草稿，原始照片将保留。", "draft", onDismiss,
-        title = "确认删除草稿", onConfirm = onConfirm)
-}
-
-@Composable
-internal fun LibraryDeleteDialog(ids: List<String>?, busy: Boolean, subject: String, summarySuffix: String,
-    tagPrefix: String, onDismiss: () -> Unit,
-    title: String = "确认删除$subject？", summary: String? = null,
-    onConfirm: (List<String>) -> Unit) {
-    var count by remember { mutableIntStateOf(0) }
-    var remaining by remember { mutableIntStateOf(3) }
-    val openedAt = remember(ids) { System.nanoTime() }
-    LaunchedEffect(ids) {
-        if (ids == null) return@LaunchedEffect
-        count = ids.size
-        remaining = 3
-        while (remaining > 0) {
-            delay(100)
-            remaining = draftDeleteRemainingSeconds((System.nanoTime() - openedAt) / 1_000_000L)
-        }
-    }
-    ChromeDialog(show = ids != null, title = title, summary = summary ?: "将删除选中的 ${ids?.size ?: count} $summarySuffix", onDismissRequest = onDismiss) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextButton("取消", hapticClick(onClick = onDismiss), Modifier.weight(1f).testTag("$tagPrefix.delete.cancel"))
-            TextButton(if (remaining > 0) "确认（$remaining）" else "确认", hapticClick(feedbackEnabled = remaining == 0 && !busy) {
-                if (ids != null && !busy && draftDeleteRemainingSeconds((System.nanoTime() - openedAt) / 1_000_000L) == 0) onConfirm(ids)
-            },
-                Modifier.weight(1f).testTag("$tagPrefix.delete.confirm"), enabled = remaining == 0 && !busy,
-                colors = ButtonDefaults.textButtonColorsPrimary(color = MiuixTheme.colorScheme.error, textColor = Color.White,
-                    disabledColor = MiuixTheme.colorScheme.disabledSecondaryVariant, disabledTextColor = MiuixTheme.colorScheme.disabledOnSecondaryVariant))
-        }
-    }
-}
-
-@Composable
 internal fun StylesPage(state: Map<*, *>, command: UiCommand) {
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableIntStateOf(0) }
@@ -216,181 +163,11 @@ internal fun StylesPage(state: Map<*, *>, command: UiCommand) {
 }
 
 @Composable
-internal fun StyleCard(style: Map<*, *>, busy: Boolean, command: UiCommand, afterApply: () -> Unit = {}) {
-    val id = style.text("id")
-    val selected = style.flag("selected")
-    Card(Modifier.fillMaxWidth().testTag("style.$id"), colors = glassCardColors(), insideMargin = PaddingValues(12.dp), onClick = hapticClick(feedbackEnabled = !busy) { if (!busy) { command.send("style.apply", "id" to id); afterApply() } }) {
-        PhotoThumbnail(style.text("image"), Modifier.fillMaxWidth().height(146.dp), style.text("title"))
-        Row(Modifier.fillMaxWidth().padding(start = 5.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(style.text("title"), fontWeight = FontWeight.SemiBold)
-                SupportingText(listOfNotNull(if (style.flag("native")) "原厂水印" else if (style.text("mode") == "frame") "外围边框" else "照片叠加", if (style.flag("custom")) "自定义" else null).joinToString(" · "))
-            }
-            if (selected) Badge { Text("使用中") }
-            ChromeIconDropdownMenu(
-                title = "样式操作",
-                entry = DropdownEntry(listOf(
-                    DropdownItem("应用样式", enabled = !busy, onClick = { command.send("style.apply", "id" to id); afterApply() }),
-                    DropdownItem("导出完整 ZIP", enabled = !busy, onClick = { command.send("style.export", "id" to id) }),
-                )), modifier = Modifier.testTag("style.$id.more"), enabled = !busy,
-            ) { Icon(MiuixIcons.More, "样式操作") }
-        }
-    }
-}
-
-@Composable
-internal fun BatchPage(state: Map<*, *>, command: UiCommand, chromeInsets: PaddingValues = PaddingValues()) {
-    val batch = state.obj("batch")
-    val photos = batch.rows("items")
-    val failures = photos.filter { it.text("result") == "失败" }
-    var showFailures by rememberSaveable { mutableStateOf(false) }
-    val running = batch.flag("running")
-    val count = batch.integer("selectedCount")
-    val completed = batch.integer("completed")
-    val busy = state.flag("busy") || running
-    val canRemove = !busy && count > 0
-    val canSelectAll = !busy && photos.isNotEmpty()
-    val allSelected = photos.isNotEmpty() && count == photos.size
-    val defaultPackage = batch.text("defaultPackage")
-    val selectedStyle = styleRows(state).firstOrNull { if (defaultPackage.isBlank()) it.flag("selected") else it.text("id") == defaultPackage }
-    val watermarkEnabled = state.obj("document").flag("enabled", true)
-    val gridGap = EditorSettingsDefaults.GroupSpacing
-    val contentInset = PaddingValues(EditorSettingsDefaults.PageInset).withChromeInsets(chromeInsets)
-    val cardPadding = PaddingValues(EditorSettingsDefaults.RowInset)
-    val fullRow: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val direction = LocalLayoutDirection.current
-        val innerWidth = maxWidth - contentInset.calculateLeftPadding(direction) - contentInset.calculateRightPadding(direction)
-        val usualColumns = (maxWidth.value / 128f).toInt().coerceIn(3, 8)
-        val columns = minOf(usualColumns, ((innerWidth + gridGap) / (EditorSettingsDefaults.TouchTarget * 2 + gridGap)).toInt().coerceAtLeast(1))
-        BatchPhotoGrid(columns, contentInset, state, command) {
-            item(key = "summary", span = fullRow) {
-                EditorSettingsCard(Modifier.testTag("batch.summary"), insideMargin = cardPadding) {
-                    if (photos.isEmpty()) {
-                        MainButton("添加照片", "batch.add", !busy,
-                            Modifier.heightIn(min = EditorSettingsDefaults.TouchTarget), glassMaterial = true) { command.send("batch.add") }
-                    } else {
-                        Row(Modifier.fillMaxWidth().heightIn(min = EditorSettingsDefaults.RowMinHeight),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gridGap)) {
-                            Text("已选 $count 张，共 ${photos.size} 张", modifier = Modifier.weight(1f),
-                                fontSize = 17.sp, fontWeight = FontWeight.Medium)
-                            TextButton("添加照片", hapticClick { command.send("batch.add") }, enabled = !busy,
-                                minHeight = EditorSettingsDefaults.TouchTarget, modifier = Modifier.testTag("batch.add"))
-                        }
-                        val resume = photos.firstOrNull { it.text("id") == batch.text("currentId") } ?: photos.first()
-                        Spacer(Modifier.height(gridGap))
-                        MainButton(if (batch.text("currentId").isEmpty()) "逐张编辑" else "继续逐张编辑", "batch.resume", !busy,
-                            Modifier.heightIn(min = EditorSettingsDefaults.TouchTarget), glassMaterial = true) {
-                            command.send("batch.edit", "id" to resume.text("id"))
-                        }
-                    }
-                }
-            }
-            item(key = "watermarkStyle", span = fullRow) {
-                EditorSettingsCard {
-                    ArrowPreference(if (photos.isEmpty()) "新照片的水印" else "统一选中照片的水印",
-                        summary = if (!watermarkEnabled) "无水印" else selectedStyle?.text("title") ?: "当前编辑样式",
-                        enabled = !busy, modifier = Modifier.heightIn(min = EditorSettingsDefaults.RowMinHeight).testTag("batch.styles"),
-                        insideMargin = EditorSettingsDefaults.RowPadding,
-                        onClick = hapticClick { command.send("navigate", "page" to "watermarks", "returnPage" to "batch") },
-                        endActions = {
-                            if (watermarkEnabled && selectedStyle != null) PhotoThumbnail(selectedStyle.text("image"),
-                                Modifier.size(60.dp, 48.dp), contentScale = ContentScale.Fit, cornerRadius = 4.dp)
-                        })
-                }
-            }
-            if (!running && (completed > 0 || batch.flag("cancelled"))) item(key = "progress", span = fullRow) {
-                BatchProgressCard(state, command)
-            }
-            if (photos.isNotEmpty()) item(key = "actions", span = fullRow) {
-                Row(Modifier.fillMaxWidth().testTag("batch.actions"), verticalAlignment = Alignment.CenterVertically) {
-                    HapticCheckboxPreference("全选照片", checked = allSelected,
-                        onCheckedChange = { command.send("batch.selectAll", "selected" to it) },
-                        enabled = canSelectAll,
-                        insideMargin = PaddingValues(horizontal = 0.dp, vertical = 8.dp),
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("batch.selectAll").semantics(mergeDescendants = true) {
-                            role = Role.Checkbox
-                            toggleableState = if (allSelected) ToggleableState.On else ToggleableState.Off
-                            if (!canSelectAll) disabled()
-                        })
-                    IconButton(hapticClick { command.send("batch.removeSelected") }, enabled = canRemove,
-                        modifier = Modifier.size(48.dp).testTag("batch.removeSelected").semantics(mergeDescendants = true) {
-                            role = Role.Button
-                            contentDescription = "删除所选候选照片"
-                            if (!canRemove) disabled()
-                        }) {
-                        Icon(MiuixIcons.Delete, null, Modifier.size(22.dp),
-                            tint = if (canRemove) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.disabledOnSurface)
-                    }
-                }
-            }
-            items(photos, key = { "photo.${it.text("id")}" }) { photo ->
-                val selected = photo.flag("selected")
-                val id = photo.text("id")
-                val shape = MiuixCornerShape(PhotoGridRadius)
-                val interaction = remember { MutableInteractionSource() }
-                val toggle = hapticClick(toggleHaptic(selected)) { command.send("batch.toggle", "id" to id) }
-                Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
-                    Box(Modifier.matchParentSize().stockPress(interaction, StockPressKind.Watermark, !busy)
-                        .clip(shape).then(if (selected) Modifier.border(2.dp, MiuixTheme.colorScheme.primary, shape) else Modifier)
-                        .clickable(interaction, indication = null, enabled = !busy, role = Role.Button, onClickLabel = "编辑照片",
-                            onClick = hapticClick { command.send("batch.edit", "id" to id) }).testTag("batch.photo.$id")) {
-                        PhotoThumbnail(photo.text("image"), Modifier.fillMaxSize(), photo.text("title", "照片"), cornerRadius = PhotoGridRadius)
-                        val status = photo.text("result").takeUnless { it == "saving" || it.isBlank() } ?: if (photo.flag("adjusted")) "已调整" else ""
-                        if (status.isNotEmpty()) Text(status, Modifier.align(Alignment.BottomStart).padding(4.dp)
-                            .background(MiuixTheme.colorScheme.surfaceContainer, MiuixCornerShape(6.dp)).padding(horizontal = 4.dp, vertical = 2.dp),
-                            color = MiuixTheme.colorScheme.onSurface, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                    }
-                    Box(Modifier.align(Alignment.TopEnd).size(EditorSettingsDefaults.TouchTarget)
-                        .toggleable(selected, enabled = !busy, role = Role.Checkbox, onValueChange = { toggle() })
-                        .semantics { contentDescription = "选择导出，${photo.text("title", "照片")}" }.testTag("batch.item.$id"),
-                        contentAlignment = Alignment.Center) {
-                        Checkbox(if (selected) ToggleableState.On else ToggleableState.Off, onClick = null, enabled = !busy)
-                    }
-                }
-            }
-            if (photos.isNotEmpty()) item(key = "export", span = fullRow) {
-                EditorSettingsCard(insideMargin = cardPadding) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(EditorSettingsDefaults.GroupSpacing)) {
-                        MainButton("按各自水印导出所选 $count 张", "batch.export", !busy && count > 0,
-                            Modifier.weight(1f).heightIn(min = EditorSettingsDefaults.TouchTarget), glassMaterial = true) { command.send("batch.export") }
-                        val effects = LocalStarMarkEffects.current
-                        val cardBackdrop = if (effects.glass && !effects.systemGlass) rememberLayerBackdrop() else null
-                        Box {
-                            if (cardBackdrop != null) Box(Modifier.matchParentSize().layerBackdrop(cardBackdrop)
-                                .background(glassNestedFill(MiuixTheme.colorScheme.surfaceContainer)))
-                            CompositionLocalProvider(LocalChromeBackdrop provides cardBackdrop) {
-                                CameraCircle("导出设置", "batch.export.options", MiuixIcons.More, count > 0, !busy) {
-                                    command.send("export.options")
-                                }
-                            }
-                        }
-                    }
-                    if (failures.isNotEmpty()) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            TextButton(if (showFailures) "收起失败详情" else "查看失败详情",
-                                hapticClick { showFailures = !showFailures }, modifier = Modifier.testTag("batch.failureDetails"))
-                            TextButton("重试失败照片", hapticClick { command.send("batch.export", "failedOnly" to true) }, enabled = !busy)
-                        }
-                    }
-                }
-            }
-            if (showFailures) items(failures, key = { "failure.${it.text("id")}" }, span = { GridItemSpan(maxLineSpan) }) { row ->
-                EditorSettingsCard(insideMargin = cardPadding) {
-                    Text(row.text("title"))
-                    SupportingText(row.text("failureReason").ifBlank { "导出未完成，请检查照片后重试" })
-                }
-            }
-        }
-    }
-}
-
-@Composable
 internal fun SettingsPage(state: Map<*, *>, command: UiCommand, chromeInsets: PaddingValues = PaddingValues()) {
     val settings = state.obj("settings")
     val appUpdate = state.obj("appUpdate")
-    val xiaomiFilterSupported = remember { XiaomiFilterBlur.isAvailable() }
+    val vendorBlurAvailable = LocalVendorBlurAvailable.current
+    val xiaomiFilterSupported = remember(vendorBlurAvailable) { vendorBlurAvailable() }
     val themes = listOf("system", "light", "dark")
     var askDetails by remember { mutableStateOf(false) }
     var showDetails by rememberSaveable { mutableStateOf(false) }
@@ -512,7 +289,7 @@ internal fun ExperimentalSettingsPage(state: Map<*, *>, command: UiCommand, chro
         verticalArrangement = Arrangement.spacedBy(EditorSettingsDefaults.GroupSpacing)) {
         item {
             EditorSettingsCard {
-                if ((LocalStarMarkEffects.current.systemGlassSupported || PortablePhotoGlass.supported())) {
+                if ((LocalStarMarkEffects.current.systemGlassSupported || PortableGlassRecipe.supported(android.os.Build.VERSION.SDK_INT))) {
                     SwitchPreference(state.obj("settings").flag("glassWatermark"),
                         { command.send("settings.update", "patch" to mapOf("glassWatermark" to it)) },
                         "柔光玻璃水印", modifier = Modifier.testTag("settings.glassWatermark"))

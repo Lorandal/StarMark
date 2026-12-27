@@ -1,0 +1,18 @@
+import 'package:watermark_engine/watermark_engine.dart';
+
+/// Carry preset text with the document so recipients need no matching catalog.
+/// A package-supplied full model SVG remains the package's own binding.
+EditDocument withPresetModelTitle(
+  EditDocument doc,
+  List<Map<String, dynamic>> catalog,
+) {
+  if (doc.modelId.isEmpty ||
+      doc.modelOverride.isNotEmpty ||
+      (doc.resourceBindings['models'] as Map? ?? {}).containsKey(doc.modelId)) {
+    return doc;
+  }
+  final selected = catalog.where((row) => row['id'] == doc.modelId).firstOrNull;
+  return selected == null
+      ? doc
+      : doc.copyWith(modelOverride: selected['title'] as String);
+}

@@ -38,8 +38,20 @@ internal class TaskProgress(
     var total = -1L
         private set
 
+    // Use the installed variant's own explicit launcher component. Do not depend on the editor class.
+    private var launcherComponent: android.content.ComponentName? = null
+    private fun launcher(context: Context): Intent {
+        val launcher = launcherComponent ?: requireNotNull(
+            context.packageManager.getLaunchIntentForPackage(context.packageName)?.component
+        ).also {
+            require(it.packageName == context.packageName)
+            launcherComponent = it
+        }
+        return Intent().setComponent(launcher)
+    }
+
     fun open(context: Context): PendingIntent = PendingIntent.getActivity(
-        context, id, Intent(context, MainActivity::class.java)
+        context, id, launcher(context)
             .setAction(if (id == TaskNotifications.UPDATE_ID) OPEN_UPDATE else OPEN_BATCH)
             .putExtra("token", token)
             .setIdentifier(token)

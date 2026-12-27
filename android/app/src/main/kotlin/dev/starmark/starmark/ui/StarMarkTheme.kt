@@ -43,6 +43,7 @@ internal data class StarMarkEffects(
 }
 internal val LocalStarMarkEffects = staticCompositionLocalOf { StarMarkEffects() }
 internal val LocalUiFontReady = staticCompositionLocalOf { true }
+internal val LocalVendorBlurAvailable = staticCompositionLocalOf<() -> Boolean> { { false } }
 
 // Library controls read MotionDurationScale from their animation coroutine context.
 internal class StarMarkMotionDurationScale(initial: Float) : MotionDurationScale {

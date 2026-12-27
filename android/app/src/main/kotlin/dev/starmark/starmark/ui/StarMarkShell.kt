@@ -28,8 +28,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -218,7 +216,6 @@ private fun ShellContent(state: Map<*, *>, command: UiCommand, onCanvasBounds: (
             } else if (reduceMotion) MiuixScrollBehavior(barState, canCollapse, snap()) else MiuixScrollBehavior(barState, canCollapse)
             val title = when (shown) {
                 "styles", "watermarks" -> "水印"
-                "batch" -> "批量编辑"
                 "settings" -> "设置"
                 "experiments" -> "实验性功能"
                 "components" -> "Miuix 组件"
@@ -254,7 +251,7 @@ private fun ShellContent(state: Map<*, *>, command: UiCommand, onCanvasBounds: (
                     containerColor = Color.Transparent,
                     topBar = {
                         Box(Modifier.graphicsLayer { translationY = -12.dp.toPx() * (1f - startup) }) {
-                        ChromeTopBar(settingsPane = shown == "templateEditor") {
+                        ChromeTopBar(settingsPane = shown == "templateEditor", home = shown == "home") {
                             Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                                 .wrapContentWidth().widthIn(max = readingWidth)) {
                             when (shown) {
@@ -274,7 +271,7 @@ private fun ShellContent(state: Map<*, *>, command: UiCommand, onCanvasBounds: (
                     },
                     bottomBar = {
                         Column {
-                            if (shown == "watermarks" || shown == "styles") {
+                            if ((shown == "watermarks" && state.text("returnPage") != "batch") || shown == "styles") {
                                 WatermarkSelectionBar(state, guarded, if (shown == "styles") "styles.import" else "watermarks.import") { deletingWatermarkIds = it }
                             }
                         }
@@ -300,6 +297,7 @@ private fun ShellContent(state: Map<*, *>, command: UiCommand, onCanvasBounds: (
                         bottom = maxOf(routeInsets.calculateBottomPadding(), scrollClearance),
                     ) else routeInsets
                     val pageBackground = when (shown) {
+                        "home" -> Modifier.homeBackground(colors.background)
                         "templateEditor" -> Modifier // transparent window onto the sibling Flutter preview
                         "editor" -> Modifier.drawBehind {
                         // The photo host remains transparent below the toolbar, but the
@@ -328,11 +326,6 @@ private fun ShellContent(state: Map<*, *>, command: UiCommand, onCanvasBounds: (
                                 }
                                 "styles" -> Box(Modifier.fillMaxSize().testTag("screen.styles")) { WatermarkPickerPage(state, guarded, routeInsets) }
                                 "watermarks" -> WatermarkPickerPage(state, guarded, routeInsets)
-                                // This subtree is the header's source. Its own controls must
-                                // only sample independent layers below them.
-                                "batch" -> CompositionLocalProvider(LocalChromeBackdrop provides null) {
-                                    BatchPage(state, guarded, routeInsets)
-                                }
                                 "settings" -> SettingsPage(state, guarded, pageInsets)
                                 "experiments" -> ExperimentalSettingsPage(state, guarded, routeInsets)
                                 "components" -> ComponentCatalog(pageInsets)
@@ -346,6 +339,7 @@ private fun ShellContent(state: Map<*, *>, command: UiCommand, onCanvasBounds: (
         }
         }
         }
+        BatchExportSheet(state, command)
         BatchConfirmations(state, command)
         DraftDeleteDialog(deletingDraftIds, busy, onDismiss = { deletingDraftIds = null }) { ids ->
             deletingDraftIds = null
@@ -406,37 +400,6 @@ private fun ShellContent(state: Map<*, *>, command: UiCommand, onCanvasBounds: (
     }
 }
 
-}
-
-@Composable
-internal fun EditorCanvas(
-    state: Map<*, *>, modifier: Modifier, foldAlignment: FoldPhotoAlignment?, onViewport: (Rect, Rect, Float) -> Unit,
-    trayInset: Dp = 0.dp,
-) {
-    val layout = state.obj("layout")
-    val photo = state.obj("photo")
-    val width = layout.number("width", photo.number("width", 1f)).coerceAtLeast(1f)
-    val height = layout.number("height", photo.number("height", 1f)).coerceAtLeast(1f)
-    val padding = 8.dp
-    Column(modifier.padding(vertical = padding), horizontalAlignment = Alignment.CenterHorizontally) {
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            val ratio = width / height
-            fun viewportAt(h: Dp) = foldAlignment?.viewport(maxWidth.value, h.value, padding.value)
-                ?: EditorPhotoViewport(EditorPaneBounds(0f, 0f, maxWidth.value, h.value))
-            // The Flutter texture keeps this size. Only the photo's presentation follows the drawer.
-            val area = viewportAt(maxHeight).bounds
-            val viewport = viewportAt((maxHeight - trayInset).coerceAtLeast(0.dp))
-            val photo = viewport.fit(ratio)
-            Box(Modifier.align(AbsoluteAlignment.TopLeft).inEditorPane(area), contentAlignment = AbsoluteAlignment.TopLeft) {
-                Box(Modifier.inEditorPane(photo, area).testTag("editor.canvas").onGloballyPositioned { slot ->
-                    val surface = slot.parentLayoutCoordinates ?: return@onGloballyPositioned
-                    val root = slot.findRootCoordinates()
-                    onViewport(root.localBoundingBoxOf(slot, clipBounds = false),
-                        root.localBoundingBoxOf(surface, clipBounds = false), viewport.horizontalBias)
-                })
-            }
-        }
-    }
 }
 
 private fun panelTitle(id: String?, native: Boolean): String = when (id) {

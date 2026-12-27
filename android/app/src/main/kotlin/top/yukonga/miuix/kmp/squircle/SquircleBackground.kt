@@ -16,7 +16,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
-import dev.starmark.starmark.ui.G2CornerProfile
+import dev.starmark.starmark.geometry.G2CornerProfile
 
 private data class G2Shape(
     val ts: Dp,

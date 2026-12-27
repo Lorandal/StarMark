@@ -1,0 +1,5 @@
+<!-- The system splash fits the 500 x 109.53 wordmark into the original 60% square-width slot. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/starmark_logo_honey"
+    android:insetLeft="20%" android:insetRight="20%"
+    android:insetTop="43.4282%" android:insetBottom="43.4282%" />

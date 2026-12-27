@@ -19,7 +19,10 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -109,7 +112,32 @@ internal fun ChromeSurface(
     showRim: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    val radius = when (role) {
+        ChromeMaterialRole.HeaderButton -> 20.dp
+        ChromeMaterialRole.Navigation -> ChromeMaterialRecipe.navigationBlurRadiusDp.dp
+        ChromeMaterialRole.Modal, ChromeMaterialRole.Popup -> ChromeMaterialRecipe.modalBlurRadiusDp.dp
+        ChromeMaterialRole.Standard -> ChromeMaterialRecipe.nativeBlurRadiusDp.dp
+    }
+    MiuiBlurSurface(modifier, cornerRadius, radius, shadowElevation, role = role,
+        strength = strength, cornerKind = cornerKind, showRim = showRim, content = content)
+}
+
+/** One material decision per surface. A failed cross-window blur affects only this instance. */
+@Composable
+internal fun MiuiBlurSurface(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 24.dp,
+    blurRadius: Dp = ChromeMaterialRecipe.nativeBlurRadiusDp.dp,
+    shadowElevation: Dp = 4.dp,
+    passWindow: Boolean = false,
+    role: ChromeMaterialRole = ChromeMaterialRole.Standard,
+    strength: Float = 1f,
+    cornerKind: CornerKind = CornerKind.Fixed,
+    showRim: Boolean = true,
+    content: @Composable () -> Unit,
+) {
     val effects = LocalStarMarkEffects.current
+    var windowFallback by remember(passWindow, effects.mode, role) { mutableStateOf(false) }
     val scopedContent: @Composable () -> Unit = {
         CompositionLocalProvider(
             LocalGlassContainer provides effects.glass,
@@ -117,17 +145,30 @@ internal fun ChromeSurface(
             content = content,
         )
     }
-    if (effects.systemGlass) {
-        MiuiBlurSurface(modifier = modifier, cornerRadius = cornerRadius, shadowElevation = shadowElevation,
-            blurRadius = when (role) {
-                ChromeMaterialRole.HeaderButton -> 20.dp
-                ChromeMaterialRole.Navigation -> ChromeMaterialRecipe.navigationBlurRadiusDp.dp
-                ChromeMaterialRole.Modal, ChromeMaterialRole.Popup -> ChromeMaterialRecipe.modalBlurRadiusDp.dp
-                ChromeMaterialRole.Standard -> ChromeMaterialRecipe.nativeBlurRadiusDp.dp
-            },
-            role = role, strength = strength, cornerKind = cornerKind, showRim = showRim, content = scopedContent)
-        return
+    if (effects.systemGlass && !windowFallback) {
+        NativeMiuiBlurSurface(modifier, cornerRadius, blurRadius, shadowElevation, passWindow,
+            role, strength, cornerKind, showRim, onWindowFallback = { windowFallback = true }, content = scopedContent)
+    } else if (effects.systemGlass) {
+        CompositionLocalProvider(LocalStarMarkEffects provides effects.copy(mode = GlassMode.Frosted)) {
+            PortableChromeSurface(modifier, cornerRadius, shadowElevation, role, strength, cornerKind, showRim, scopedContent)
+        }
+    } else {
+        PortableChromeSurface(modifier, cornerRadius, shadowElevation, role, strength, cornerKind, showRim, scopedContent)
     }
+}
+
+@Composable
+private fun PortableChromeSurface(
+    modifier: Modifier,
+    cornerRadius: Dp,
+    shadowElevation: Dp,
+    role: ChromeMaterialRole,
+    strength: Float,
+    cornerKind: CornerKind,
+    showRim: Boolean,
+    scopedContent: @Composable () -> Unit,
+) {
+    val effects = LocalStarMarkEffects.current
     val backdrop = LocalChromeBackdrop.current
     val dark = MiuixTheme.colorScheme.background.luminance() < .5f
     val glass = effects.glass && backdrop != null && isRuntimeShaderSupported()
@@ -171,6 +212,7 @@ internal fun ChromeSurface(
 /** Keep text sharp; blur and tint fade to the untouched scrolling page at the lower edge. */
 @Composable
 internal fun ChromeTopBar(settingsPane: Boolean = false, foldEditorBand: androidx.compose.ui.unit.Dp? = null,
+                          home: Boolean = false,
                           content: @Composable () -> Unit) {
     val backdrop = LocalChromeBackdrop.current
     val effects = LocalStarMarkEffects.current
@@ -206,6 +248,7 @@ internal fun ChromeTopBar(settingsPane: Boolean = false, foldEditorBand: android
             )) else foldTint))
         else if (foldEditorBand != null) Box(Modifier.fillMaxWidth().height(bandHeight).background(Brush.verticalGradient(
             0f to background, .65f to background.copy(alpha = .85f), 1f to background.copy(alpha = 0f))))
+        else if (home) Box(Modifier.matchParentSize().homeBackground(background))
         else Box(Modifier.matchParentSize().background(background))
         content()
     }

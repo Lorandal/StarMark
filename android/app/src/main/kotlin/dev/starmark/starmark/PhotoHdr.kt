@@ -71,7 +71,7 @@ internal object PhotoHdr {
         val options = decodeOptions(cover, 2048) ?: error("无法读取 JPEG 封面")
         val bitmap = BitmapFactory.decodeFile(cover.path, options) ?: error("无法读取 JPEG 封面")
         try {
-            val scaled = PhotoCompositor.scaledRect(rect, width, height, bitmap.width, bitmap.height)
+            val scaled = PhotoTransform.scaledRect(rect, width, height, bitmap.width, bitmap.height)
             val hdr = attachToExport(source, bitmap, scaled, orientation, mask)
             if (hdr.attached) {
                 val carrier = File.createTempFile("hdr-carrier-", ".jpg", cover.parentFile)
@@ -242,7 +242,7 @@ internal object PhotoHdr {
                 if (coverage <= 0.0) continue // log(gain=1) is already zero.
                 val u = (ox - photoRect.left) / photoRect.width()
                 val v = (oy - photoRect.top) / photoRect.height()
-                toRaw(u, v, orientation, raw)
+                PhotoTransform.toRaw(u, v, orientation, raw)
                 sourceSampler.sample(raw[0], raw[1], base)
                 multiply(sourceToMath, base, mathBase)
                 gainSampler.sample(raw[0], raw[1], gain)
@@ -315,7 +315,7 @@ internal object PhotoHdr {
             val index = y * width + x
             val weight = coverage?.get(index)?.toDouble() ?: 1.0
             if (u < 0 || u >= 1 || v < 0 || v >= 1 || weight <= 0) continue
-            toRaw(u, v, orientation, raw)
+            PhotoTransform.toRaw(u, v, orientation, raw)
             sampler.sample(raw[0], raw[1], values)
             pixels[index] = Color.rgb((values[0] * weight * 255).roundToInt().coerceIn(0, 255),
                 (values[1] * weight * 255).roundToInt().coerceIn(0, 255),
@@ -628,11 +628,6 @@ internal object PhotoHdr {
         val span = max(-low[c] / t, high[c] / (1 - t))
         low[c] = -span * t
         high[c] = span * (1 - t)
-    }
-
-    internal fun toRaw(u: Double, v: Double, orientation: Int, result: DoubleArray) {
-        result[0] = when (orientation) { 2, 3 -> 1 - u; 5, 6 -> v; 7, 8 -> 1 - v; else -> u }
-        result[1] = when (orientation) { 3, 4 -> 1 - v; 5, 8 -> u; 6, 7 -> 1 - u; else -> v }
     }
 
     private fun linearTransform(from: ColorSpace.Rgb, to: ColorSpace.Rgb): DoubleArray {

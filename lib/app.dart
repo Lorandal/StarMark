@@ -1,17 +1,26 @@
 import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:watermark_engine/watermark_engine.dart';
-import 'editor/editor_controller.dart';
+import 'application/editor/editor_controller.dart';
 import 'ui/motion_preview.dart';
+import 'platform/native_gateway.dart';
+import 'platform/ui_gateway.dart';
+import 'application/updates/app_updates.dart';
 import 'ui/native_ui_bridge.dart';
 
 /// Flutter owns the photo surface and its playback controls under Compose.
 class StarMarkApp extends StatefulWidget {
+  final NativeGateway native;
+  final UiGateway transport;
+  final AppUpdateService? updates;
   final bool testMode;
   final EditorController? controller;
   final NativeUiBridge? uiBridge;
   const StarMarkApp({
     super.key,
+    this.native = const MethodChannelGateway(),
+    this.transport = const MethodChannelUiGateway(),
+    this.updates,
     this.testMode = false,
     this.controller,
     this.uiBridge,
@@ -25,9 +34,14 @@ class _StarMarkAppState extends State<StarMarkApp> with WidgetsBindingObserver {
   late final EditorController photoEditor =
       widget.uiBridge?.editor ??
       widget.controller ??
-      EditorController(testMode: widget.testMode);
+      EditorController(testMode: widget.testMode, native: widget.native);
   late final NativeUiBridge bridge =
-      widget.uiBridge ?? NativeUiBridge(photoEditor);
+      widget.uiBridge ??
+      NativeUiBridge(
+        photoEditor,
+        transport: widget.transport,
+        updateService: widget.updates,
+      );
   EditorController get editor => bridge.editor;
   EditDocument? _gestureStart;
   Offset? _focalStart;
@@ -163,6 +177,7 @@ class _StarMarkAppState extends State<StarMarkApp> with WidgetsBindingObserver {
                       editor.renderAsset.id,
                       editor.renderAsset.path,
                     )),
+                    native: editor.native,
                     document: editor.renderDocument,
                     asset: editor.renderAsset,
                     resources: resources,

@@ -1,5 +1,6 @@
 package dev.starmark.starmark
 
+import dev.starmark.starmark.geometry.PhotoLimits
 import android.content.Context
 import android.content.ContentValues
 import android.graphics.Bitmap
@@ -18,8 +19,6 @@ internal class MotionExportException(cause: Exception) :
 
 /** Encodes the already rendered, full-resolution pixels once. Never rewrites the source photo. */
 internal object PhotoExporter {
-    fun jpegQuality(args: Map<*, *>) = (args["quality"] as? Number)?.toInt()?.coerceIn(1, 100) ?: 100
-
     private fun photoExportName(original: String?, source: File?): String {
         val name = original?.substringAfterLast('/')?.substringAfterLast('\\')
             ?.takeIf { it.isNotBlank() }
@@ -47,8 +46,8 @@ internal object PhotoExporter {
         try {
             val privateCopy = args["privateCopy"] == true
             if (privateCopy) {
-                val features = PhotoImportPreparation.features(requireNotNull(source))
-                require(features["live"] != true && features["hdr"] != true && features["hdrUncertain"] != true) {
+                val features = PhotoFeatures.inspect(requireNotNull(source))
+                require(features.allowsPrivateCopy) {
                     "隐私副本目前仅支持静态 SDR 照片"
                 }
             }
@@ -104,7 +103,7 @@ internal object PhotoExporter {
                 bitmap = composited
             }
             val isSrgb = bitmap.colorSpace?.isSrgb != false
-            val quality = jpegQuality(args)
+            val quality = PhotoJpeg.quality(args)
             val maskPath = args["hdrMaskPath"] as? String
             val mask = maskPath?.let {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -140,14 +139,14 @@ internal object PhotoExporter {
                 pixels.recycle()
                 bitmap = null
             }
-            TiledPhotoExporter.Result(width, height, isSrgb, hdr)
+            EncodedPhoto(width, height, isSrgb, hdr)
             }
             val width = rendered.width; val height = rendered.height
             val isSrgb = rendered.isSrgb; val hdr = rendered.hdr
             val geometry = (args["motionGeometry"] as? List<*>)?.let { values ->
                 require(values.size == 6)
                 val v = values.map { (it as Number).toInt() }
-                require(TiledPhotoExporter.validSize(v[0], v[1]))
+                require(PhotoLimits.validSize(v[0], v[1]))
                 MotionFrameGeometry(v[0], v[1], v[2], v[3], v[4], v[5])
             } ?: MotionFrameGeometry(width, height,
                 (args["photoX"] as? Number)?.toInt() ?: 0, (args["photoY"] as? Number)?.toInt() ?: 0,
@@ -240,43 +239,6 @@ internal object PhotoExporter {
     }
 
     private fun checkSize(width: Int, height: Int) {
-        require(width > 0 && height > 0 && width.toLong() * height <= 32_000_000) { "导出尺寸无效或超过 3200 万像素预算" }
-    }
-}
-
-internal object PhotoExportMetadata {
-    // Capture metadata remains factual even when the watermark text is edited. Do not
-    // copy MakerNote/XMP/thumbnail offsets: they can refer to the old pixels or motion/HDR payload.
-    private val captureTags = listOf(
-        "Make", "Model", "LensMake", "LensModel", "LensSpecification", "LensSerialNumber", "BodySerialNumber",
-        "DateTime", "DateTimeOriginal", "DateTimeDigitized", "OffsetTime", "OffsetTimeOriginal", "OffsetTimeDigitized",
-        "SubSecTime", "SubSecTimeOriginal", "SubSecTimeDigitized", "ExposureTime", "FNumber", "ExposureProgram",
-        "PhotographicSensitivity", "SensitivityType", "StandardOutputSensitivity", "RecommendedExposureIndex",
-        "ISOSpeed", "ISOSpeedLatitudeyyy", "ISOSpeedLatitudezzz", "ShutterSpeedValue", "ApertureValue",
-        "BrightnessValue", "ExposureBiasValue", "MaxApertureValue", "SubjectDistance", "MeteringMode", "LightSource",
-        "Flash", "FocalLength", "FocalLengthIn35mmFilm", "FlashEnergy", "ExposureIndex", "SensingMethod",
-        "FileSource", "SceneType", "CustomRendered", "ExposureMode", "WhiteBalance", "DigitalZoomRatio",
-        "SceneCaptureType", "GainControl", "Contrast", "Saturation", "Sharpness", "SubjectDistanceRange",
-        "Artist", "Copyright", "ImageDescription", "UserComment", "ImageUniqueID", "CameraOwnerName",
-        "GPSVersionID", "GPSLatitudeRef", "GPSLatitude", "GPSLongitudeRef", "GPSLongitude", "GPSAltitudeRef",
-        "GPSAltitude", "GPSTimeStamp", "GPSSatellites", "GPSStatus", "GPSMeasureMode", "GPSDOP", "GPSSpeedRef",
-        "GPSSpeed", "GPSTrackRef", "GPSTrack", "GPSImgDirectionRef", "GPSImgDirection", "GPSMapDatum",
-        "GPSDestLatitudeRef", "GPSDestLatitude", "GPSDestLongitudeRef", "GPSDestLongitude", "GPSDestBearingRef",
-        "GPSDestBearing", "GPSDestDistanceRef", "GPSDestDistance", "GPSProcessingMethod", "GPSAreaInformation",
-        "GPSDateStamp", "GPSDifferential", "GPSHPositioningError",
-    )
-
-    fun apply(source: ExifInterface?, output: ExifInterface, width: Int, height: Int, isSrgb: Boolean = true) {
-        source?.let { original -> captureTags.forEach { tag ->
-            original.getAttribute(tag)?.let { output.setAttribute(tag, it) }
-        } }
-        output.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
-        output.setAttribute(ExifInterface.TAG_IMAGE_WIDTH, width.toString())
-        output.setAttribute(ExifInterface.TAG_IMAGE_LENGTH, height.toString())
-        output.setAttribute(ExifInterface.TAG_PIXEL_X_DIMENSION, width.toString())
-        output.setAttribute(ExifInterface.TAG_PIXEL_Y_DIMENSION, height.toString())
-        // P3 has no EXIF enum; the encoder's embedded ICC is authoritative.
-        output.setAttribute(ExifInterface.TAG_COLOR_SPACE, if (isSrgb) "1" else "65535")
-        output.setAttribute(ExifInterface.TAG_SOFTWARE, "StarMark ${BuildConfig.VERSION_NAME}")
+        require(width > 0 && height > 0 && width.toLong() * height <= PhotoLimits.BITMAP_PIXELS) { "导出尺寸无效或超过 3200 万像素预算" }
     }
 }

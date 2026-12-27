@@ -1,5 +1,7 @@
 package dev.starmark.starmark.ui
 
+import dev.starmark.starmark.media.PortableGlassRecipe
+import dev.starmark.starmark.geometry.PhotoLimits
 import dev.starmark.starmark.ui.g2.SliderPreference
 
 import dev.starmark.starmark.ui.g2.Slider
@@ -13,21 +15,17 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -43,7 +41,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.preference.*
@@ -70,24 +67,6 @@ internal fun EditorPanel(
         "models" -> PresetModelPicker(state, command, closePanel)
         "history" -> HistoryPanel(state, command, closePanel)
     }
-}
-
-internal fun Map<*, *>.editable(): Boolean = !flag("busy") && !obj("batch").flag("running")
-
-internal fun nativeStyleChoicesAvailable(native: Map<*, *>, glassSupported: Boolean): Boolean =
-    native.flag("canChooseStyle") && (native.rows("backgrounds").count { !it.flag("glass") || glassSupported } > 1 ||
-        native.rows("patterns").any { it.rows("options").size > 1 })
-
-/** Persist pending input only while its source document field is unchanged.
- * rememberSaveable inputs alone cannot validate state restored after a route leaves. */
-@Composable
-internal fun <T : Any> rememberDocumentField(source: T, initial: T = source): MutableState<T> = key("bound-document-field-v1") {
-    @Suppress("UNCHECKED_CAST")
-    val saver = listSaver<MutableState<T>, Any>(
-        save = { listOf(source, it.value) },
-        restore = { saved -> mutableStateOf(if (saved.size == 2 && saved[0] == source) saved[1] as T else source) },
-    )
-    rememberSaveable(source, saver = saver) { mutableStateOf(initial) }
 }
 
 @Composable
@@ -160,7 +139,7 @@ internal fun ContentPanel(
             SupportingText("参数图标", Modifier.padding(start = EditorSettingsDefaults.RowInset, bottom = 8.dp))
             ParameterIconRegionCard(state, command)
         }
-        if (isNative && !template && nativeStyleChoicesAvailable(native, (LocalStarMarkEffects.current.systemGlassSupported || PortablePhotoGlass.supported()))) {
+        if (isNative && !template && nativeStyleChoicesAvailable(native, (LocalStarMarkEffects.current.systemGlassSupported || PortableGlassRecipe.supported(android.os.Build.VERSION.SDK_INT)))) {
             NativeLayoutPanel(state, command, showLayouts = false)
         }
         if (mixFields.isNotEmpty()) EditorSettingsCard {
@@ -316,65 +295,6 @@ private fun ParameterFieldGrid(content: @Composable (Modifier) -> Unit) {
             }
         }
     }
-}
-
-/** Keep the name in view when a field is empty or has keyboard focus. */
-@Composable
-internal fun PanelTextField(
-    value: String, onValueChange: (String) -> Unit, title: String, tag: String, enabled: Boolean,
-    modifier: Modifier = Modifier, placeholder: String = "", compact: Boolean = false, halfWidth: Boolean = true,
-) {
-    var focused by remember { mutableStateOf(false) }
-    val colors = MiuixTheme.colorScheme
-    val textColor = if (enabled) colors.onSurface else colors.disabledOnSecondaryVariant
-    val shape = MiuixCornerShape(10.dp)
-    val fieldSurface = Modifier.background(glassNestedFill(colors.surfaceContainerHigh), shape)
-        .border(1.dp, if (focused) colors.primary else Color.Transparent, shape)
-    val alignment = if (compact) TextAlign.Start else TextAlign.End
-    val style = if (compact) MiuixTheme.textStyles.body1 else MiuixTheme.textStyles.body2
-    BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
-        enabled = enabled,
-        singleLine = true,
-        textStyle = style.copy(color = textColor, textAlign = alignment),
-        cursorBrush = SolidColor(colors.primary),
-        modifier = modifier.fillMaxWidth()
-            .testTag(tag).semantics { contentDescription = title }.onFocusChanged { focused = it.isFocused },
-        decorationBox = { input ->
-            val entry: @Composable () -> Unit = {
-                if (value.isEmpty() && placeholder.isNotEmpty()) Text(
-                    placeholder, style = style, color = colors.onSurfaceVariantSummary,
-                    textAlign = alignment, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                input()
-            }
-            if (compact) {
-                Column(
-                    Modifier.fillMaxWidth().heightIn(min = EditorSettingsDefaults.RowMinHeight)
-                        .then(fieldSurface).padding(8.dp), verticalArrangement = Arrangement.Center,
-                ) {
-                    Text(title, style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
-                    Box(Modifier.fillMaxWidth().testTag("$tag.input")) { entry() }
-                }
-            } else {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = EditorSettingsDefaults.RowMinHeight)
-                        .padding(horizontal = EditorSettingsDefaults.RowInset, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(title, style = MiuixTheme.textStyles.headline1, fontWeight = FontWeight.Medium, color = textColor)
-                    HalfWidthTextInput(Modifier.weight(1f), enabled = halfWidth) {
-                        Box(
-                            Modifier.fillMaxWidth().heightIn(min = 36.dp).testTag("$tag.input")
-                                .then(fieldSurface).padding(horizontal = 10.dp, vertical = 4.dp),
-                            contentAlignment = Alignment.CenterEnd,
-                        ) { entry() }
-                    }
-                }
-            }
-        },
-    )
 }
 
 @Composable
@@ -593,7 +513,7 @@ private fun BorderPanel(state: Map<*, *>, command: UiCommand, close: () -> Unit)
     var left by rememberDocumentField(initial.number("left"))
     var right by rememberDocumentField(initial.number("right"))
     var background by rememberDocumentField(doc.text("background", "white"))
-    val glassEnabled = state.obj("settings").flag("glassWatermark") && (LocalStarMarkEffects.current.systemGlassSupported || PortablePhotoGlass.supported())
+    val glassEnabled = state.obj("settings").flag("glassWatermark") && (LocalStarMarkEffects.current.systemGlassSupported || PortableGlassRecipe.supported(android.os.Build.VERSION.SDK_INT))
     val backgrounds = listOf("white", "black", "darkBlur", "lightBlur") + if (glassEnabled) listOf("darkGlass", "lightGlass") else emptyList()
     val backgroundLabels = listOf("纯白", "纯黑", "暗色模糊", "亮色模糊") + if (glassEnabled) listOf("黑透玻璃", "白透玻璃") else emptyList()
     val enabled = state.editable()
@@ -614,7 +534,7 @@ private fun BorderPanel(state: Map<*, *>, command: UiCommand, close: () -> Unit)
         val short = minOf(w, h)
         val outputWidth = w + if (mode == "frame") (left * short).roundToInt() + (right * short).roundToInt() else 0
         val outputHeight = h + if (mode == "frame") (top * short).roundToInt() + (bottom * short).roundToInt() else 0
-        val withinBudget = dev.starmark.starmark.TiledPhotoExporter.validSize(outputWidth,outputHeight)
+        val withinBudget = PhotoLimits.validSize(outputWidth,outputHeight)
         if (!withinBudget) Text("请减小边框", color = MiuixTheme.colorScheme.primary)
         MainButton("应用边框", "border.apply", enabled && withinBudget) {
             command.patch("调整边框与背景", "mode" to mode, "background" to background, "border" to mapOf("top" to top.toDouble(), "bottom" to bottom.toDouble(), "left" to left.toDouble(), "right" to right.toDouble()), "textColor" to borderTextColor(doc.longNumber("textColor", 0xffffffffL), doc.text("background", "white"), background))
@@ -632,7 +552,7 @@ private fun BorderSlider(title: String, key: String, value: Float, onChange: (Fl
 internal fun NativeLayoutPanel(state: Map<*, *>, command: UiCommand, showLayouts: Boolean = true) {
     val native = state.obj("native")
     val layouts = native.rows("layouts")
-    val backgrounds = native.rows("backgrounds").filter { !it.flag("glass") || (LocalStarMarkEffects.current.systemGlassSupported || PortablePhotoGlass.supported()) }
+    val backgrounds = native.rows("backgrounds").filter { !it.flag("glass") || (LocalStarMarkEffects.current.systemGlassSupported || PortableGlassRecipe.supported(android.os.Build.VERSION.SDK_INT)) }
     val patterns = native.rows("patterns").filter { it.rows("options").size > 1 }
     val hasLayouts = showLayouts && layouts.size > 1
     if (!hasLayouts && patterns.isEmpty() && backgrounds.size <= 1) return

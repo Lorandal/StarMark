@@ -1,5 +1,9 @@
 package dev.starmark.starmark.ui
 
+import dev.starmark.starmark.geometry.G2CornerProfile
+import dev.starmark.starmark.geometry.G2PathSink
+import dev.starmark.starmark.geometry.G2CornerGeometry
+
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 

@@ -1,5 +1,7 @@
 package dev.starmark.starmark.ui
 
+import dev.starmark.starmark.geometry.G2CornerGeometry
+
 /** All lengths are physical pixels in the final, measured drawing area. */
 internal enum class CornerKind {
     Fixed, Circle, Capsule;

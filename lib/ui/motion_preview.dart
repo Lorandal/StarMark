@@ -6,14 +6,16 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:watermark_engine/watermark_engine.dart';
 
-import '../editor/watermark_motion.dart';
-import '../editor/watermark_renderer.dart';
-import '../services/native_bridge.dart';
-import '../services/photo_asset.dart';
+import '../rendering/watermark_motion.dart';
+import 'watermark_motion_view.dart';
+import '../rendering/watermark_renderer.dart';
+import '../platform/native_gateway.dart';
+import '../domain/editing/photo_asset.dart';
 
 /// This surface is shared by the photo editor and the template editor. Never
 /// attach a decoder to the offstage canvas behind the home page or lists.
 class MotionPreview extends StatefulWidget {
+  final NativeGateway native;
   final EditDocument document;
   final PhotoAsset asset;
   final RenderAssets resources;
@@ -23,6 +25,7 @@ class MotionPreview extends StatefulWidget {
 
   const MotionPreview({
     super.key,
+    this.native = const MethodChannelGateway(),
     required this.document,
     required this.asset,
     required this.resources,
@@ -72,9 +75,10 @@ class _MotionPreviewState extends State<MotionPreview>
   @override
   void didUpdateWidget(MotionPreview oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.asset.path != widget.asset.path ||
+    if (!identical(oldWidget.native, widget.native) ||
+        oldWidget.asset.path != widget.asset.path ||
         oldWidget.asset.live != widget.asset.live) {
-      _release();
+      _release(oldWidget.native);
     }
     if (widget.document.packageId != oldWidget.document.packageId ||
         widget.document.enabled != oldWidget.document.enabled) {
@@ -153,7 +157,7 @@ class _MotionPreviewState extends State<MotionPreview>
   }
 
   Future<void> _open(int id) async {
-    final info = await _native<Map>('motion.open', id, {
+    final info = await _native(NativeOperation.motionOpen, id, {
       'path': widget.asset.path,
     });
     if (_session != id) return;
@@ -172,7 +176,7 @@ class _MotionPreviewState extends State<MotionPreview>
     final id = _session;
     if (id == null || _clip == null) return;
     final command = ++_command;
-    final ms = await _native<int>('motion.control', id, {
+    final ms = await _native(NativeOperation.motionControl, id, {
       'playing': _running,
       'muted': _muted,
     });
@@ -189,7 +193,7 @@ class _MotionPreviewState extends State<MotionPreview>
     if (id == null || _sampling == id) return;
     _sampling = id;
     final command = _command;
-    final ms = await _native<int>('motion.position', id);
+    final ms = await _native(NativeOperation.motionPosition, id);
     if (_sampling == id) _sampling = null;
     if (id != _session || command != _command || !_running) return;
     if (ms == null) {
@@ -201,15 +205,15 @@ class _MotionPreviewState extends State<MotionPreview>
   }
 
   Future<T?> _native<T>(
-    String method,
+    NativeOperation<T> method,
     int id, [
     Map<String, dynamic> args = const {},
+    NativeGateway? owner,
   ]) async {
     try {
-      return await NativeBridge.call<T>(method, {
-        'session': id,
-        ...args,
-      }).timeout(const Duration(seconds: 12));
+      return await (owner ?? widget.native)
+          .request(method, {'session': id, ...args})
+          .timeout(const Duration(seconds: 12));
     } on PlatformException {
       return null;
     } on MissingPluginException {
@@ -226,7 +230,7 @@ class _MotionPreviewState extends State<MotionPreview>
     });
   }
 
-  void _release() {
+  void _release([NativeGateway? owner]) {
     _ticker.stop();
     _poll?.cancel();
     _poll = null;
@@ -235,7 +239,9 @@ class _MotionPreviewState extends State<MotionPreview>
     _session = null;
     _muted = true;
     _seek(Duration.zero);
-    if (id != null) unawaited(_native<void>('motion.close', id));
+    if (id != null) {
+      unawaited(_native(NativeOperation.motionClose, id, const {}, owner));
+    }
   }
 
   @override

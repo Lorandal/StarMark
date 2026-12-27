@@ -1,5 +1,7 @@
 package dev.starmark.starmark.ui
 
+import dev.starmark.starmark.geometry.G2CornerGeometry
+
 import android.graphics.PathMeasure
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache

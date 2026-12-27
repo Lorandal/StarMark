@@ -4,11 +4,8 @@ import android.content.Context
 import android.content.Intent
 import java.lang.ref.WeakReference
 import android.os.SystemClock
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import dev.starmark.starmark.updates.UpdatePackage
 import dev.starmark.starmark.updates.isAllowedUpdateDownloadUrl
 import kotlinx.coroutines.CancellationException
@@ -19,6 +16,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
+
+internal fun interface DownloadListener {
+    fun onDownloadReady(version: String)
+}
 
 /** Downloads belong to the process, never to a particular screen or Activity. */
 internal object UpdateDownloads {
@@ -34,34 +35,38 @@ internal object UpdateDownloads {
         val total: Long = -1,
         val error: String = "",
     )
-    private var state by mutableStateOf<State?>(null)
+    private val presentation = MutableStateFlow<Map<String, Any>?>(null)
+    val overlay: StateFlow<Map<String, Any>?> get() = presentation
+
+    private var state: State? = null
+        set(value) {
+            field = value
+            presentation.value = value?.let {
+                mapOf(
+                    "available" to it.shown, "phase" to it.phase, "versionName" to it.offer.version,
+                    "done" to it.done, "total" to it.total, "error" to it.error,
+                )
+            }
+        }
+
     private var stopping: AtomicBoolean? = null
     var job: TaskProgress? = null
         private set
     val active get() = state != null
     val readyVersion get() = state?.takeIf { it.phase == "ready" }?.offer?.version
 
-    private var foreground: WeakReference<TransferHost>? = null
-    fun resume(host: TransferHost) { foreground = WeakReference(host) }
-    fun pause(host: TransferHost) {
+    private var foreground: WeakReference<DownloadListener>? = null
+    fun resume(host: DownloadListener) { foreground = WeakReference(host) }
+    fun pause(host: DownloadListener) {
         if (foreground?.get() === host) foreground = null
     }
 
     fun openNotification(context: Context, token: String?): String? {
-        // MainActivity is exported. A plain intent must never open install settings.
+        // The launcher activity is exported. A plain intent must never open install settings.
         if (token == null || context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getString("token", null) != token) return null
         show(context)
         return readyVersion
-    }
-
-    fun merge(snapshot: Map<*, *>): Map<*, *> {
-        val value = state ?: return snapshot
-        return snapshot + mapOf("appUpdate" to mapOf(
-            "available" to value.shown, "phase" to value.phase,
-            "versionName" to value.offer.version, "done" to value.done,
-            "total" to value.total, "error" to value.error,
-        ))
     }
 
     fun start(context: Context, url: String, version: String) {
@@ -159,33 +164,26 @@ internal object UpdateDownloads {
         }
     }
 
-    fun install(activity: MainActivity, requestAccess: (String, Intent) -> Unit) {
+    /** Caller owns the lifecycle and permission UI. Recheck the file before dispatching the installer. */
+    suspend fun install(app: Context, openInstaller: (String) -> Boolean) {
         val current = state?.takeIf { it.phase == "ready" && it.shown } ?: return
         state = current.copy(phase = "installing")
-        activity.lifecycleScope.launch {
-            try {
-                val file = withContext(Dispatchers.IO) {
-                    UpdatePackage.verified(activity.applicationContext, current.offer.version)
-                }
-                // Dismissing the card while the archive is being checked must
-                // also dismiss the pending installer launch.
-                if (state?.shown != true) return@launch
-                if (file == null) {
-                    activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
-                    state = current.copy(phase = "failed", error = "安装包已失效，请重新下载")
-                } else if (activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                    val version = current.offer.version
-                    if (UpdatePackage.install(activity, version) { requestAccess(version, it) }) {
-                        TaskNotifications.clearResult(activity, ID)
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                state = current.copy(phase = "failed", error = "无法打开系统安装器，请检查安装权限后重试")
-            } finally {
-                if (state?.phase == "installing") state = current.copy(shown = state?.shown == true)
+        try {
+            val version = current.offer.version
+            val file = withContext(Dispatchers.IO) { UpdatePackage.verified(app, version) }
+            if (state?.shown != true) return
+            if (file == null) {
+                app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+                state = current.copy(phase = "failed", error = "安装包已失效，请重新下载")
+            } else if (openInstaller(version)) {
+                TaskNotifications.clearResult(app, ID)
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            state = current.copy(phase = "failed", error = "无法打开系统安装器，请检查安装权限后重试")
+        } finally {
+            if (state?.phase == "installing") state = current.copy(shown = state?.shown == true)
         }
     }
 }

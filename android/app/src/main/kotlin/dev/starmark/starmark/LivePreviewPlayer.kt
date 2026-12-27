@@ -5,23 +5,24 @@ import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
 import android.view.Surface
-import io.flutter.plugin.common.MethodChannel
-import io.flutter.view.TextureRegistry
+import android.graphics.SurfaceTexture
 import java.io.File
 import java.util.concurrent.Executor
 
 /** One preview decoder for the active editor. Sessions isolate late opens and
  * controls from a previous photo. Only app-private Motion Photo ranges qualify. */
 internal class LivePreviewPlayer(
-    private val textures: TextureRegistry,
+    private val allocateTexture: () -> Texture,
     private val executor: Executor,
     private val privateFile: (String) -> File,
 ) {
     private val main = Handler(Looper.getMainLooper())
     private var active: Session? = null
 
-    private class Session(val id: Long, var opening: MethodChannel.Result?) {
-        var texture: TextureRegistry.SurfaceTextureEntry? = null
+    class Texture(val id: Long, val surface: SurfaceTexture, val release: () -> Unit)
+
+    private class Session(val id: Long, var opening: ((Any?) -> Unit)?) {
+        var texture: Texture? = null
         var player: MediaPlayer? = null
         var prepared = false
         var playing = true
@@ -32,10 +33,10 @@ internal class LivePreviewPlayer(
         val file: File, val range: ByteRange, val width: Int, val height: Int, val hasAudio: Boolean,
     )
 
-    fun handle(method: String, args: Map<*, *>, result: MethodChannel.Result) {
-        val id = (args["session"] as? Number)?.toLong() ?: return result.success(null)
+    fun handle(method: String, args: Map<*, *>, result: (Any?) -> Unit) {
+        val id = (args["session"] as? Number)?.toLong() ?: return result(null)
         if (method == "motion.open") {
-            val path = args["path"] as? String ?: return result.success(null)
+            val path = args["path"] as? String ?: return result(null)
             dispose()
             val session = Session(id, result)
             active = session
@@ -50,7 +51,7 @@ internal class LivePreviewPlayer(
             }
             return
         }
-        val session = active?.takeIf { it.id == id } ?: return result.success(null)
+        val session = active?.takeIf { it.id == id } ?: return result(null)
         val position = runCatching {
             when (method) {
                 "motion.close" -> dispose()
@@ -62,7 +63,7 @@ internal class LivePreviewPlayer(
             }
             if (session.prepared) session.player?.currentPosition else null
         }.onFailure { dispose() }.getOrNull()
-        result.success(position)
+        result(position)
     }
 
     private fun inspect(file: File): Clip {
@@ -80,14 +81,14 @@ internal class LivePreviewPlayer(
     }
 
     private fun prepare(session: Session, clip: Clip) {
-        val texture = textures.createSurfaceTexture()
+        val texture = allocateTexture()
         session.texture = texture
         // MediaPlayer applies rotation on the SurfaceTexture transform. Its
         // displayed aspect ratio is taken from the original track metadata.
-        texture.surfaceTexture().setDefaultBufferSize(clip.width, clip.height)
+        texture.surface.setDefaultBufferSize(clip.width, clip.height)
         val player = MediaPlayer()
         session.player = player
-        val surface = Surface(texture.surfaceTexture())
+        val surface = Surface(texture.surface)
         try {
             player.setSurface(surface)
         } finally {
@@ -112,8 +113,8 @@ internal class LivePreviewPlayer(
         // Do not replace the cover with a blank texture during codec startup.
         player.setOnInfoListener { source, what, _ ->
             if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START && active === session) {
-                session.opening?.success(mapOf(
-                    "texture" to texture.id(), "width" to clip.width, "height" to clip.height,
+                session.opening?.invoke(mapOf(
+                    "texture" to texture.id, "width" to clip.width, "height" to clip.height,
                     "audio" to clip.hasAudio, "duration" to source.duration.coerceAtLeast(1),
                     "position" to source.currentPosition,
                 ))
@@ -143,10 +144,10 @@ internal class LivePreviewPlayer(
     fun dispose() {
         val session = active ?: return
         active = null
-        session.opening?.success(null)
+        session.opening?.invoke(null)
         session.opening = null
         session.prepared = false
         session.player?.release()
-        session.texture?.release()
+        session.texture?.release?.invoke()
     }
 }

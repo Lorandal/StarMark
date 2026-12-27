@@ -5,9 +5,9 @@ package top.yukonga.miuix.kmp.squircle
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Path
-import dev.starmark.starmark.ui.G2CornerGeometry
-import dev.starmark.starmark.ui.G2CornerProfile
-import dev.starmark.starmark.ui.G2PathSink
+import dev.starmark.starmark.geometry.G2CornerGeometry
+import dev.starmark.starmark.geometry.G2CornerProfile
+import dev.starmark.starmark.geometry.G2PathSink
 import kotlin.math.abs
 
 object SquircleDefaults {
