@@ -678,5 +678,10 @@
       "bytes": 312305,
       "sha256": "8bc74f31de02487a6c4676c1b0e1cf2fc68e0b44da2be5fe37d88dcf8fe7b314"
     }
-  ]
+  ],
+  "bundle": {
+    "name": "StarWatermark.zip",
+    "bytes": 36747238,
+    "sha256": "cbde9373d91e125d8b7c3c9803511ef9b876ecb1aca09b183505f860d5774486"
+  }
 }
