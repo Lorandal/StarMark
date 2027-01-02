@@ -1,0 +1,11 @@
+MiSans
+Copyright © 2020-2025 Beijing Xiaomi Mobile Software Co.,Ltd. All Rights Reserved.
+
+本仓库仅提供小米官方 MiSans 下载地址及完整性校验信息，不托管字体文件。
+使用 MiSans 应遵守小米的《MiSans 字体知识产权许可协议》。
+
+小米官方下载页
+https://hyperos.mi.com/font/zh/download/
+
+MiSans 字体知识产权许可协议
+https://hyperos.mi.com/font-download/MiSans%E5%AD%97%E4%BD%93%E7%9F%A5%E8%AF%86%E4%BA%A7%E6%9D%83%E8%AE%B8%E5%8F%AF%E5%8D%8F%E8%AE%AE.pdf

@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "files": [
+    {
+      "name": "MiSansVF.ttf",
+      "bytes": 20093424,
+      "sha256": "0ddef90648998900175cfdca9a6f087a2544c182f130b0ad4f7e94a03a115e79",
+      "url": "https://hyperos.mi.com/font-download/MiSans.zip",
+      "entry": "MiSans/可变字体/MiSansVF.ttf",
+      "archiveBytes": 227880072,
+      "archiveSha256": "b6aa1fc827035922612df8edf36e5609bca1c5441e25cd57572204569b7b81d9",
+      "offset": 213458546,
+      "compressedBytes": 14410630,
+      "compressedSha256": "4edeacb9ec0015aa67e4d48376b7615f642655ce8e01e5cdff1fec60ddd1ca91",
+      "compression": "deflate-raw"
+    }
+  ]
+}

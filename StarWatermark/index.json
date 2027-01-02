@@ -1,0 +1,682 @@
+{
+  "schema": 1,
+  "files": [
+    {
+      "name": "factory-leica-111.zip",
+      "bytes": 136712,
+      "sha256": "eccf3b29d69f8b60e25d1fba3bcf0f793dbeb8531f83bcf4b659f759d998c0e0",
+      "id": "factory-leica-111",
+      "bundled": false,
+      "sourceSha256": "829f91a7265385204c4a0a9af87e34c9961d6e0971657b9fe37c58d018a37a3e"
+    },
+    {
+      "name": "factory-leica-88.zip",
+      "bytes": 386240,
+      "sha256": "0d37fff4c88ffa8a4faf418d58e8debc8e298d4b51c832688d1619c96ef45055",
+      "id": "factory-leica-88",
+      "bundled": false,
+      "sourceSha256": "92704890092d131593af0b0aa1037d8288b995062ab6f2bea92f2544929b0bd2"
+    },
+    {
+      "name": "factory-leica-89.zip",
+      "bytes": 312073,
+      "sha256": "ed228f9a4b86823156ec9399b4edbaa1ce47b2d5d6347d383e7449479d973d11",
+      "id": "factory-leica-89",
+      "bundled": false,
+      "sourceSha256": "d869b137117f3db59429989da92557da5e16c42e959d911b2538aec0edcfcc54"
+    },
+    {
+      "name": "factory-leica-90.zip",
+      "bytes": 154649,
+      "sha256": "0ef412f8bf22ac4e5e1fc1773088c220f3a071af58d37ba7936b9f9b8fac8813",
+      "id": "factory-leica-90",
+      "bundled": false,
+      "sourceSha256": "cf5d2519ba19b59c9d0ac4bfe4f1bca793a9e261985737c71c77be0b80bcc8a8"
+    },
+    {
+      "name": "factory-leica-92.zip",
+      "bytes": 163168,
+      "sha256": "02d598e972c0a9d5bb7087bf255db3b109f61d79646dddbaf1efaacf2cc9e5ad",
+      "id": "factory-leica-92",
+      "bundled": false,
+      "sourceSha256": "96846630681d1ef13e654af45aaa93c2142dcb0f9bfafc9c703e6e8b0a8fb33b"
+    },
+    {
+      "name": "factory-leica-91.zip",
+      "bytes": 272807,
+      "sha256": "4bd6f2cfddcf7684ca275d691e88f127fbfe46bdf2cb1e35a005ec462cd2dcf4",
+      "id": "factory-leica-91",
+      "bundled": false,
+      "sourceSha256": "cbd72ee2a02134544b59aedd786a9129db63a8b353c4552569747291be1da0ca"
+    },
+    {
+      "name": "factory-leica-67.zip",
+      "bytes": 272931,
+      "sha256": "8a90a6c117767b3d9cac50a35a16b832182c6ea019d34fb1bf6c52f05e6554a8",
+      "id": "factory-leica-67",
+      "bundled": true,
+      "sourceSha256": "0a6aaae5b4a2cfdc388ead3aaca6efedb989f4036f01c8c700c1545358265953"
+    },
+    {
+      "name": "factory-leica-135.zip",
+      "bytes": 274022,
+      "sha256": "45920f147baf8c8aa02303a53965fe3ea7473b6b490045c69f631ab25d2f8840",
+      "id": "factory-leica-135",
+      "bundled": false,
+      "sourceSha256": "8822df04cee94cc0adfe8380683ce6bbee2821bd85ade3a47895f02ce4a6dd52"
+    },
+    {
+      "name": "factory-leica-93.zip",
+      "bytes": 272839,
+      "sha256": "23a26d0e735f6c98d2eecc6cfbd4bc7afcb54d619381303a09e4e86d83207af6",
+      "id": "factory-leica-93",
+      "bundled": true,
+      "sourceSha256": "32eb648cbcf398317ea9e05fb8172043b64eb94f8157acab485849811c47ffdc"
+    },
+    {
+      "name": "factory-leica-69.zip",
+      "bytes": 187652,
+      "sha256": "9f2db40cd491602a08ef6d0d0171d039e410c630109e467e7885fa99a722168d",
+      "id": "factory-leica-69",
+      "bundled": true,
+      "sourceSha256": "6e812f71d892ec514920ea32ed359666506f6bb2012d191cb4c0c146530f720d"
+    },
+    {
+      "name": "factory-leica-94.zip",
+      "bytes": 154653,
+      "sha256": "81321ba380ad569877b54a343edf3dfa4041175fb25e582e6d63487464a8f241",
+      "id": "factory-leica-94",
+      "bundled": true,
+      "sourceSha256": "70357f9856570a8e1d20a293826879f3fdf937a5e60a5cdf926b004512befaac"
+    },
+    {
+      "name": "factory-leica-1.zip",
+      "bytes": 188804,
+      "sha256": "ead6dc2d664f39f8af526e5313885d52a678acbffaa71898e88b9802692683e2",
+      "id": "factory-leica-1",
+      "bundled": true,
+      "sourceSha256": "ed97b4da61104528cf1b4a77bfaa8be3844da9f258f252f5fd8a4086a0f797f3"
+    },
+    {
+      "name": "factory-leica-104.zip",
+      "bytes": 191352,
+      "sha256": "5eef0a1f2dcf661620275aa4d12dfcfdd118ff9fd849ef780c69976c88ebf2d3",
+      "id": "factory-leica-104",
+      "bundled": false,
+      "sourceSha256": "59e926cfb03e0b9d4f201fa09d4216e57e771e8a55419c2b15bcead6ef79599b"
+    },
+    {
+      "name": "factory-leica-2.zip",
+      "bytes": 160342,
+      "sha256": "524a10bd5c892c97d9430a5d56d8e4de7d109775d3121b0a4ad869888fd3bdfd",
+      "id": "factory-leica-2",
+      "bundled": false,
+      "sourceSha256": "324b3a085fc50c99e025fbe7bf85a7d49572b71ff3548691128e89c00c87c597"
+    },
+    {
+      "name": "factory-leica-3.zip",
+      "bytes": 159293,
+      "sha256": "fa4ee6d0372e1b53fe8b52d3a8d69e0a80165b120242efda206024d1ba77ff7f",
+      "id": "factory-leica-3",
+      "bundled": true,
+      "sourceSha256": "1fad68c1540500ea36463aead864b298da9d3c9e954927caf130d96a9ffe4931"
+    },
+    {
+      "name": "factory-leica-4.zip",
+      "bytes": 156859,
+      "sha256": "99fbe090f1dd5f60d850b652790649a8545f99605df563fd963171391fe0b7cd",
+      "id": "factory-leica-4",
+      "bundled": true,
+      "sourceSha256": "6bfaa0bdcd566f263c28c6e8ec6b630747023a4a87d1b80aced55d8447158490"
+    },
+    {
+      "name": "factory-leica-5.zip",
+      "bytes": 209340,
+      "sha256": "826fd100e4df3bacacf9ff4712805731874c0a6d807119872890f1d389e4eabc",
+      "id": "factory-leica-5",
+      "bundled": true,
+      "sourceSha256": "8da3c404e503fdf3385c5c2a4460fd7953245bbc05bad2f7aefafcf369faeded"
+    },
+    {
+      "name": "factory-standard-6.zip",
+      "bytes": 108798,
+      "sha256": "a20b5042a62fec335b6afc6fc3a0eb1d5fd5eefc7954d74dffe06999affe9ca9",
+      "id": "factory-standard-6",
+      "bundled": true,
+      "sourceSha256": "d0360c501ecea26af743760141cb0e96f5225ec39bb7d99c0af7102f14e76d4c"
+    },
+    {
+      "name": "factory-standard-107.zip",
+      "bytes": 108812,
+      "sha256": "c70aa4cdac701d0d400aa2a50c3de0facb8b7de0e4164bf78d9f86ccb058f87b",
+      "id": "factory-standard-107",
+      "bundled": true,
+      "sourceSha256": "22d230a50a5691765b53c7c2987ec44fba090a603ba9233e6f37ee58457af79f"
+    },
+    {
+      "name": "factory-standard-7.zip",
+      "bytes": 107991,
+      "sha256": "bfc311041e090aeff941c7e9c09f1eb3cce0deee895b28af5715c2c32da90541",
+      "id": "factory-standard-7",
+      "bundled": true,
+      "sourceSha256": "188f6ac21d7aa86218535763fd00d3ef79ff284dca57081faf226106dfb377d3"
+    },
+    {
+      "name": "factory-standard-8.zip",
+      "bytes": 105443,
+      "sha256": "6f71a28df32aa5693f659ea85681479362eac3f82b88fcb8cbc2436f72b74fb3",
+      "id": "factory-standard-8",
+      "bundled": true,
+      "sourceSha256": "cd8aecaa03a76bbec0e32bb090999ef4b9110210ec3c792ea8956c2e629fe345"
+    },
+    {
+      "name": "factory-tag-9.zip",
+      "bytes": 27067,
+      "sha256": "ff2df6ca32cb0e56a71b1fd1c454546477e7439f7a2c1f066381d16fe1c95c1a",
+      "id": "factory-tag-9",
+      "bundled": true,
+      "sourceSha256": "55daaa21ad73b06938feb99c447eca52f3d7670841b2cb819392dde289a43149"
+    },
+    {
+      "name": "factory-tag-10.zip",
+      "bytes": 25857,
+      "sha256": "202849059335bee513c1e229dd36cd58a725945bd4d211c608fba6c0796b40ff",
+      "id": "factory-tag-10",
+      "bundled": true,
+      "sourceSha256": "35f161e5cbf30f538854f2256b91b88841da46412a58c48d2052bab243039d04"
+    },
+    {
+      "name": "factory-tag-11.zip",
+      "bytes": 25373,
+      "sha256": "11ab14b8f18fd53b19976ae66cceb96d027c953c64f3c9cc209a0342d6fe17dc",
+      "id": "factory-tag-11",
+      "bundled": true,
+      "sourceSha256": "05190ebd67658dc1469433e15fd55f3838c5dbfc988a237d56d037bc48d27528"
+    },
+    {
+      "name": "factory-classic-17.zip",
+      "bytes": 38513,
+      "sha256": "6928d9fb96b9236ba1f0580730e1fc2eaa58c55f6c295f650341a6f87937f154",
+      "id": "factory-classic-17",
+      "bundled": true,
+      "sourceSha256": "dbaa344913a25d3e2d0e0aca4c3c4e8d25afccdfeb52aba5e2461105719aab19"
+    },
+    {
+      "name": "factory-classic-95.zip",
+      "bytes": 38533,
+      "sha256": "00bd713b6afcc876dd3e9c73e81f477eb80f0454dd8a5e12d49d61483fd50595",
+      "id": "factory-classic-95",
+      "bundled": false,
+      "sourceSha256": "e155d60e911f4eb2f3da36c5942b48593c3765788a13a6a6fc56c61c0dcea984"
+    },
+    {
+      "name": "factory-classic-18.zip",
+      "bytes": 36475,
+      "sha256": "754b25f947b3a48a8b16420102a6b45f889787e18e19c6846a8ceb9ad3b940da",
+      "id": "factory-classic-18",
+      "bundled": true,
+      "sourceSha256": "b148f534af7677056ff7e15062da9f4a80d73bc9835d974dea84e127b30a5234"
+    },
+    {
+      "name": "factory-classic-96.zip",
+      "bytes": 36498,
+      "sha256": "6d81aac2af22951458b0e7ea0ce4e736826de364a1af1a3203b6a083be608e9a",
+      "id": "factory-classic-96",
+      "bundled": false,
+      "sourceSha256": "e253796d83242134f1769f915138455407c508f4a1a8a34fa72247d85069e2e3"
+    },
+    {
+      "name": "factory-classic-19.zip",
+      "bytes": 27305,
+      "sha256": "be4268f743773e331e2231d5d5733eddd9d42765b749c683aa7c6b25a1cfc495",
+      "id": "factory-classic-19",
+      "bundled": false,
+      "sourceSha256": "c7f421dcb247cf0347fed932708d09ddd744329abbd05f8173f173c28f1c4a02"
+    },
+    {
+      "name": "factory-classic-71.zip",
+      "bytes": 24225,
+      "sha256": "d1c4a21bc7d7af26f30de4569dc2f132366854e6d3c4b4e5e93cb3b16e89c23f",
+      "id": "factory-classic-71",
+      "bundled": false,
+      "sourceSha256": "89e0fe129565cc0e9e2a23cdd13caa4425d40316bb9ccc51f9e8fb3eb7016b56"
+    },
+    {
+      "name": "factory-classic-97.zip",
+      "bytes": 27318,
+      "sha256": "207329024a617bcd72fbec31e0527edcaa15888638a086841428e3f94a760de5",
+      "id": "factory-classic-97",
+      "bundled": false,
+      "sourceSha256": "132a0e12e2327dbce959bb98d676d3c32904108aec5ee5ce5466a5ec0e7cb591"
+    },
+    {
+      "name": "factory-classic-20.zip",
+      "bytes": 30120,
+      "sha256": "fb78335203b75560e8d7a61f0f07af4c41bbd4c504c6b7870d037838b10e8532",
+      "id": "factory-classic-20",
+      "bundled": false,
+      "sourceSha256": "902acda055d73f32c2ac69eafb3c3cc073ae046a71cb346906397ad8ce34f2fb"
+    },
+    {
+      "name": "factory-classic-72.zip",
+      "bytes": 27353,
+      "sha256": "3aca0e7df659d0fea7eee30cfce1f6028f23b3a2d7081cdcf906e16dcb479588",
+      "id": "factory-classic-72",
+      "bundled": false,
+      "sourceSha256": "5598d0c74a492b5f59c882b0524bdd11204f760afae51f7da65c0e881436bfd4"
+    },
+    {
+      "name": "factory-classic-98.zip",
+      "bytes": 30134,
+      "sha256": "97a378a50747ba25bb8da4930a08ff8c67b86571db3d6836be4641a924bed553",
+      "id": "factory-classic-98",
+      "bundled": false,
+      "sourceSha256": "3d0d1d9ffca6bb87f8decf9e91858c8a88ace9d1bf56a783561136c3caa49911"
+    },
+    {
+      "name": "factory-classic-21.zip",
+      "bytes": 41151,
+      "sha256": "fd18426887ea96677ea8be012aea2b602ab7fa26346411b7242d3ca29aca3d22",
+      "id": "factory-classic-21",
+      "bundled": false,
+      "sourceSha256": "b98aacf566a9215c4d23cbe27d03cf24eb245e52087dc62bb78fdb4d29bf3954"
+    },
+    {
+      "name": "factory-classic-22.zip",
+      "bytes": 41962,
+      "sha256": "7cd6e715f7f84cb20d2a6cf18624665ff936d1e5762a073d2b71b2f09d97f65f",
+      "id": "factory-classic-22",
+      "bundled": false,
+      "sourceSha256": "5f7dcb1345ff4ddfd700c744eb3619e50e69a221305eb776622176873d1758e8"
+    },
+    {
+      "name": "factory-classic-99.zip",
+      "bytes": 41984,
+      "sha256": "1858822bb8149c2aff4a1768bdc458b7c3e0a007b49d6012c9d881920cd36199",
+      "id": "factory-classic-99",
+      "bundled": false,
+      "sourceSha256": "53537cae480a64ae51886cd10365a647adaa0386bccbf93d29a843e3a8ca4cde"
+    },
+    {
+      "name": "factory-classic-23.zip",
+      "bytes": 40190,
+      "sha256": "8ae4b394349d48c60315be9755459f0b16d47244a50e780a13e2cf970086d559",
+      "id": "factory-classic-23",
+      "bundled": false,
+      "sourceSha256": "ca99f7a73e8e9ca5dd24ee4620d11d454263629e6a9a4e76dda77062aba27a81"
+    },
+    {
+      "name": "factory-film-12.zip",
+      "bytes": 20790,
+      "sha256": "cf31a5604a5be6ecddde34d26052cf2c597c32bb902f53321942d33eccde01c9",
+      "id": "factory-film-12",
+      "bundled": false,
+      "sourceSha256": "37dfdb01316a04c66884d53aa11aa09440a2d5358c247dc811b69da5f6679637"
+    },
+    {
+      "name": "factory-film-103.zip",
+      "bytes": 20796,
+      "sha256": "d643dfe852501c466eb209882b7aefd98675b63f1b174ab9f4e18a7fe1aa4cd1",
+      "id": "factory-film-103",
+      "bundled": false,
+      "sourceSha256": "bc20969f538c1f423b3a4abd474d9f61124a3e2f1725f375a4039974bac58134"
+    },
+    {
+      "name": "factory-film-13.zip",
+      "bytes": 842250,
+      "sha256": "5ed8960339b4089305e11942a5986dd12b2ac72417a783ecd281c0123a09db22",
+      "id": "factory-film-13",
+      "bundled": false,
+      "sourceSha256": "8e3327fa72ab4f498b8d9fa0b3d461f11b7af7f76c83a7d1cb2793e12c8f006b"
+    },
+    {
+      "name": "factory-film-14.zip",
+      "bytes": 37496,
+      "sha256": "66684cbb35e431b6e71e1da21dc49eedd750867647a1fbc70085d2781dbdcab5",
+      "id": "factory-film-14",
+      "bundled": false,
+      "sourceSha256": "6da40349b0a52d9028d81cd91958658109dfb651ce42a1c4aa0d6331c5bc7c12"
+    },
+    {
+      "name": "factory-film-73.zip",
+      "bytes": 35381,
+      "sha256": "3049f4646192cc442a2c19fc961627ff01844e0a3bf2d9b2d7c25e6a0589019a",
+      "id": "factory-film-73",
+      "bundled": false,
+      "sourceSha256": "60d0926dbd61c39d184b1af2e4a1736c794f23c4798edd86155091f655beb2e4"
+    },
+    {
+      "name": "factory-film-15.zip",
+      "bytes": 37302,
+      "sha256": "3fb7e380f95745e3f1e046c70e5073ed3243398594ae31083bda229471de0151",
+      "id": "factory-film-15",
+      "bundled": false,
+      "sourceSha256": "02816e3b66a4fccd6181f07aa4272bc901f5e581d2076df0e3d23eee4b6d17c6"
+    },
+    {
+      "name": "factory-film-16.zip",
+      "bytes": 34597,
+      "sha256": "f7ed43379ade6dd4bb3a6a350de1dda4810c6887a1737d34892e8c5c65cd3b18",
+      "id": "factory-film-16",
+      "bundled": false,
+      "sourceSha256": "77119b019470d6f926f6c3f6844896064386e3c5f10fc0a23a09824d761a45ab"
+    },
+    {
+      "name": "factory-sports-120.zip",
+      "bytes": 403785,
+      "sha256": "f069920f1cb875944026b089a94dcbce8d931836174d4ed8e10d15b537332839",
+      "id": "factory-sports-120",
+      "bundled": false,
+      "sourceSha256": "57e252aba6efb21112c50623bfbbe67b3abf49af254f47923d13f98cea4d1322"
+    },
+    {
+      "name": "factory-sports-121.zip",
+      "bytes": 479105,
+      "sha256": "7376a903af8544bc34da428f93e145d0176e3999f86a8642c48b1654c2792625",
+      "id": "factory-sports-121",
+      "bundled": false,
+      "sourceSha256": "c399d5f8a147c6160ac5afba557a8d6f7e8917deeb7908437e5e32eae74c0f75"
+    },
+    {
+      "name": "factory-sports-122.zip",
+      "bytes": 870169,
+      "sha256": "e30854177c5ff445f6e10db11988701bbcdb5e3ee95002564fc9561489dcace3",
+      "id": "factory-sports-122",
+      "bundled": false,
+      "sourceSha256": "8d6ff323fc90f95bad08758fee15f949b77a0c033de50f85693acf4c9b89a2be"
+    },
+    {
+      "name": "factory-sports-74.zip",
+      "bytes": 48276,
+      "sha256": "6ceb583fe06fbf2bdf082def1e9fa794cba82fe867e704c5170eeb01b0ea9831",
+      "id": "factory-sports-74",
+      "bundled": false,
+      "sourceSha256": "7fb333f698781dc5fe7a49ff7e99bd33607ca606990e9b062b553447dede4a64"
+    },
+    {
+      "name": "factory-sports-106.zip",
+      "bytes": 48300,
+      "sha256": "00dc85902ffa3ca5acba5a99c093f7c5a071461b7d70baef989859d9574773ef",
+      "id": "factory-sports-106",
+      "bundled": false,
+      "sourceSha256": "84417115cf45cb1375eda057627ca2aa3fea93f84b65930352cd51c7cd698243"
+    },
+    {
+      "name": "factory-sports-75.zip",
+      "bytes": 157613,
+      "sha256": "6e021d890231d93023176abea4ec5acd453085f8100de355ba35e463634f222a",
+      "id": "factory-sports-75",
+      "bundled": false,
+      "sourceSha256": "ae8a4e716089836be4822643c1db07b4504687f36321fabc86682190da14079d"
+    },
+    {
+      "name": "factory-sports-76.zip",
+      "bytes": 66674,
+      "sha256": "554065f9170fedfb19311807def8c40f6e894d63cc4662e2963e8019680a4d47",
+      "id": "factory-sports-76",
+      "bundled": false,
+      "sourceSha256": "6a1785ed347725745ec63cd4c0a6a3c6812a40cfdbf273cb6186b0d1300cea10"
+    },
+    {
+      "name": "factory-sports-77.zip",
+      "bytes": 109833,
+      "sha256": "f11f7fc23ed71d9d9e360370012c7f09936d292627f5e4366c40157bf0fb21c1",
+      "id": "factory-sports-77",
+      "bundled": false,
+      "sourceSha256": "9c63b52f59272f9f8d509a7d4107a9e2fe6bccb8ccca721321e5b737115a7e44"
+    },
+    {
+      "name": "factory-2026_national_day-139.zip",
+      "bytes": 690739,
+      "sha256": "d82a603cfdeba33734e61f2cf2f7e403f40fa331613afeea2ba4188f81606bef",
+      "id": "factory-2026_national_day-139",
+      "bundled": false,
+      "sourceSha256": "d869ca4aeb472e0f7906d0c69b044f102f8a4dc2b5c2a6d180472fc26bd29ace"
+    },
+    {
+      "name": "factory-2026_national_day-142.zip",
+      "bytes": 287779,
+      "sha256": "cfef50e9157ecce3c1f84f36fd757f39e014e998eb066b35e2b35d60d4ee0777",
+      "id": "factory-2026_national_day-142",
+      "bundled": false,
+      "sourceSha256": "04c17b5d64bbfcf40d256bb7ec218caa1201298564870238818d9e30209471eb"
+    },
+    {
+      "name": "factory-2026_national_day-146.zip",
+      "bytes": 198493,
+      "sha256": "c7ccf9a9d3601c8795f1454f3602a759946b97c7a7636855f118a24aabb1b8f4",
+      "id": "factory-2026_national_day-146",
+      "bundled": false,
+      "sourceSha256": "1ab242cbaa9563d511eb53d4349e7a4cfdee53b128d45257772ac7f2fbb2eee7"
+    },
+    {
+      "name": "factory-2026_national_day-143.zip",
+      "bytes": 184014,
+      "sha256": "ae809173716fe7f2e57381f0d9c4972c0311073f8f44670b8b6861bef9e6a8ad",
+      "id": "factory-2026_national_day-143",
+      "bundled": false,
+      "sourceSha256": "db41e3faedf1537a45244647186ca3674159f9543ceb2ac965989ef6f9f8d74f"
+    },
+    {
+      "name": "factory-2026_national_day-145.zip",
+      "bytes": 179814,
+      "sha256": "b5ac8b68dbc4a78224e9b6e81396554994db0b00cec2363f9461f888dffeb0aa",
+      "id": "factory-2026_national_day-145",
+      "bundled": false,
+      "sourceSha256": "8895d2ab1205eb8da93bf70677687071981cb7d0c1a07a12e213b481558d9440"
+    },
+    {
+      "name": "factory-2025_national_day-63.zip",
+      "bytes": 313979,
+      "sha256": "1df192334a6256fbe0b502fdf38d86f6e9ea698a810b89f2db1bb22edddae240",
+      "id": "factory-2025_national_day-63",
+      "bundled": false,
+      "sourceSha256": "9cedbc1dce42aa40a4b598929285be2d7ca67caba516884ad0e5d6b6924f0b2f"
+    },
+    {
+      "name": "factory-2025_national_day-64.zip",
+      "bytes": 80310,
+      "sha256": "eb8e72d4222cd98ea346e8ac94723876202afa4f91648226839ddaaa3673bea7",
+      "id": "factory-2025_national_day-64",
+      "bundled": false,
+      "sourceSha256": "0a86e8ed511a52cb28fc99e334509d8595d9f422e861a3c1a3d92687211c4872"
+    },
+    {
+      "name": "factory-2025_national_day-66.zip",
+      "bytes": 77689,
+      "sha256": "4254539220667567544bb015ca871c361edefaab9e4f981418408d90eb52708f",
+      "id": "factory-2025_national_day-66",
+      "bundled": false,
+      "sourceSha256": "fbe3704124bedcf19730a133ffcc3f009d033cb7a1daf457a2a8810d3dc46790"
+    },
+    {
+      "name": "factory-2025_national_day-65.zip",
+      "bytes": 59146,
+      "sha256": "3200fc5c758b70f456966df411cff0d2497c746b7c72eb724d0e9990d39d6426",
+      "id": "factory-2025_national_day-65",
+      "bundled": false,
+      "sourceSha256": "95cc7831126d121a14f4baa0cc0c6c45a6d58b89a9e875384e875b8182a96a2c"
+    },
+    {
+      "name": "factory-2026_redmi_christmas_and_new_year-156.zip",
+      "bytes": 386619,
+      "sha256": "6fd8b278b10ec456f7310aebd115c61489ebae3e586a01fa4dd5b49ed9b90561",
+      "id": "factory-2026_redmi_christmas_and_new_year-156",
+      "bundled": false,
+      "sourceSha256": "2e0e4aa1c1df2ba964f21bad92c69df02f94dfb08455bae3ec80aeeb60a86c2f"
+    },
+    {
+      "name": "factory-2026_redmi_christmas_and_new_year-157.zip",
+      "bytes": 171571,
+      "sha256": "4c8a68bb93fb4c3f1c78be6303ae9e045bb8b0cd909fbeed798659b96b2bb8d6",
+      "id": "factory-2026_redmi_christmas_and_new_year-157",
+      "bundled": false,
+      "sourceSha256": "d47f95e496a4a75d73516d0553cd2fd35154b01b66fbb7f541846206646c09eb"
+    },
+    {
+      "name": "factory-2026_leica_christmas_new_year-152.zip",
+      "bytes": 259080,
+      "sha256": "f40c5a720ad33b6703b85ddd242a897930871bc7238e16790d99abcabf839918",
+      "id": "factory-2026_leica_christmas_new_year-152",
+      "bundled": false,
+      "sourceSha256": "52e9f9d9d63ccbc1579a0d87e992b360895c8324538c4afe82e9f827eb92c49f"
+    },
+    {
+      "name": "factory-2026_leica_christmas_new_year-153.zip",
+      "bytes": 255714,
+      "sha256": "e303f74c0a28f6bacacdcefd613f5a03a5d4a37cd3d19559e446f3ce465ac6b9",
+      "id": "factory-2026_leica_christmas_new_year-153",
+      "bundled": false,
+      "sourceSha256": "d03fc881f15dd6429c4e2ce68dc50af5fad6ddaab67de82e1f910d9f0e20a7a3"
+    },
+    {
+      "name": "factory-2025_christmas-78.zip",
+      "bytes": 87097,
+      "sha256": "1ae17c8f69f431cea47732317b776e2f179d1939686e1feac99b69cc54fdf539",
+      "id": "factory-2025_christmas-78",
+      "bundled": false,
+      "sourceSha256": "718d4ec71559bdc1ef02e11ace0a161e50372d07c84a3570da7e0ca9c548f307"
+    },
+    {
+      "name": "factory-2025_christmas-79.zip",
+      "bytes": 105822,
+      "sha256": "c82cad4beadbcb29e6f994b3fbfe0c1f9fd3253137613dffcbd5367d0a3b9af8",
+      "id": "factory-2025_christmas-79",
+      "bundled": false,
+      "sourceSha256": "aaccc9d4a071a7fad0b0411915f4b158089b901d8c4f91e499dd99554aeb4e60"
+    },
+    {
+      "name": "factory-2025_christmas-80.zip",
+      "bytes": 107922,
+      "sha256": "cc5a5d8bd1adcc05f07fd7c9150d89c3c21bf1046ad284f352f887310cd70caf",
+      "id": "factory-2025_christmas-80",
+      "bundled": false,
+      "sourceSha256": "c83a1062afad5c5dcb28f5d971c8fef841be879a80c2970628575db22688af0f"
+    },
+    {
+      "name": "factory-2026_redmi_christmas_and_new_year-159.zip",
+      "bytes": 158593,
+      "sha256": "1d899efeab1a5126efafdb9fdc9a2a88f4ec7d94587692e12634786486445707",
+      "id": "factory-2026_redmi_christmas_and_new_year-159",
+      "bundled": false,
+      "sourceSha256": "e1bbf61cffa37ff6d64e611ebdf83484c044257a9655c66207eb5eaa904abfa7"
+    },
+    {
+      "name": "factory-2026_redmi_christmas_and_new_year-158.zip",
+      "bytes": 163967,
+      "sha256": "c35ebdf5ed04226c55853625556f25f2025f26ae09717eb79cd179af3cdbb8ab",
+      "id": "factory-2026_redmi_christmas_and_new_year-158",
+      "bundled": false,
+      "sourceSha256": "c82d4de9e54c230ffaf9aec7ee0ee247a6f6a62edff507c4076763a711e567a5"
+    },
+    {
+      "name": "factory-2026_redmi_christmas_and_new_year-160.zip",
+      "bytes": 1841083,
+      "sha256": "c6141d0a6c3b22b9c61bebfc35cc7d356e69316e0f0da657f7640bec53d4b172",
+      "id": "factory-2026_redmi_christmas_and_new_year-160",
+      "bundled": false,
+      "sourceSha256": "0c1deff8022a2bbb12cb77895d0137ee91bd46dfe7b0c3c41dd4f9dd9adc5c50"
+    },
+    {
+      "name": "factory-2025_christmas-108.zip",
+      "bytes": 249601,
+      "sha256": "3a71fb1cb9771faff95a2474aadbf9c96264c3373a7e2a6855540327dee6a535",
+      "id": "factory-2025_christmas-108",
+      "bundled": false,
+      "sourceSha256": "7a78869b6e9944d96c9900b00ad4d11686b861ece6922f6d0f6e038e26016f80"
+    },
+    {
+      "name": "factory-2025_christmas-109.zip",
+      "bytes": 91937,
+      "sha256": "ce6a40bba50fd69ecce86c2196c5c9fda66f7b74b7e415c99c75c570806ebc7d",
+      "id": "factory-2025_christmas-109",
+      "bundled": false,
+      "sourceSha256": "0cce7ec593a4c918f1eb1bf6097bac7197525bd5fae6659c8ffac71c3c0f4351"
+    },
+    {
+      "name": "factory-2025_christmas-110.zip",
+      "bytes": 55645,
+      "sha256": "3cc4e4797684d84daa04a8e8941131005c06ae1868632f34d36bbeef361e0134",
+      "id": "factory-2025_christmas-110",
+      "bundled": false,
+      "sourceSha256": "c7c62d4482568902ab4c4e02a5c1b4966aca076c4e26c7b625c9ed213de6ed5f"
+    },
+    {
+      "name": "factory-2025_spring_festival-119.zip",
+      "bytes": 594954,
+      "sha256": "238a72f779d086e28ec301dbf851fc9226d1aa914ab810cd259c3c85e0373434",
+      "id": "factory-2025_spring_festival-119",
+      "bundled": false,
+      "sourceSha256": "064ed04a1a36e063e9bc49522f7e74f5486cb643ac5cf0f13ea77d23c8fdf9bc"
+    },
+    {
+      "name": "factory-2025_spring_festival-115.zip",
+      "bytes": 5299238,
+      "sha256": "b2eabbb80b0723efb40042491a13f62f2f97a22d922a5c6ffe09019a580762ef",
+      "id": "factory-2025_spring_festival-115",
+      "bundled": false,
+      "sourceSha256": "e6f72c120ccad10bb1895e8377ad212de89b3248ebcb9e3736a0950bbd6ccb0d"
+    },
+    {
+      "name": "factory-2025_spring_festival-116.zip",
+      "bytes": 6621824,
+      "sha256": "bb502a372ffcff9dd6754af4995e7578889cabd1bff36cf03661f3f23e3db376",
+      "id": "factory-2025_spring_festival-116",
+      "bundled": false,
+      "sourceSha256": "9bf2b87e87ffd3760573b49ad1fe45fe0f3b73219525ad4e438bcbc855cc85cb"
+    },
+    {
+      "name": "factory-2025_spring_festival-123.zip",
+      "bytes": 6621836,
+      "sha256": "cc3fd3dda7fca2546a10816fdd2a3e701a8756aed3b90c085402a23928562628",
+      "id": "factory-2025_spring_festival-123",
+      "bundled": false,
+      "sourceSha256": "f595d31a9f4f9b60136abe9bab33ccd93de646c8818531aae6cd6ff7c395efcf"
+    },
+    {
+      "name": "factory-2025_spring_festival-124.zip",
+      "bytes": 5327070,
+      "sha256": "2349c8408540db22f26e47dc2d5c7a6648c06a4b1ea223b628246abe95ea8705",
+      "id": "factory-2025_spring_festival-124",
+      "bundled": false,
+      "sourceSha256": "008ce7b0a4df244ae79e94d48d99023b26872ef2b5ca40f03de0364399f1ee5e"
+    },
+    {
+      "name": "factory-2025_spring_festival-118.zip",
+      "bytes": 285479,
+      "sha256": "4a73eb23f1dc0bdc913912627f0b7fa5d6c2275fe65cb6862db648163847d871",
+      "id": "factory-2025_spring_festival-118",
+      "bundled": false,
+      "sourceSha256": "75602ab3bb5bd664f214551b7ba681c87d517d5b2dcb09ffa39b010fd8b26f44"
+    },
+    {
+      "name": "factory-2025_spring_festival-117.zip",
+      "bytes": 122373,
+      "sha256": "43d0b2dfeb4af71a1b8e400a04fd430cac6aad9af74caff725c334249f882844",
+      "id": "factory-2025_spring_festival-117",
+      "bundled": false,
+      "sourceSha256": "58015da12b766d21f5a7950a502bf1b140ac27c470033d500347469fd716a79b"
+    },
+    {
+      "name": "factory-2026_parents_day-136.zip",
+      "bytes": 67264,
+      "sha256": "5262f8e193b8e35f9e0b532ffd3221469dda9e98dfae226fff37655afcbed0bf",
+      "id": "factory-2026_parents_day-136",
+      "bundled": false,
+      "sourceSha256": "1205b9789b0e654b87a647d31f138990bff26bed007bd424592a355069fad9ad"
+    },
+    {
+      "name": "factory-2026_parents_day-137.zip",
+      "bytes": 121221,
+      "sha256": "4379da8eea053fd527024a9c328052f6d929aa03192afb13d68a95d52cd8f411",
+      "id": "factory-2026_parents_day-137",
+      "bundled": false,
+      "sourceSha256": "68103c2daa5c961e94f1eb2732a08cfbb32bb4e75016fb3a61f242cd292453ce"
+    },
+    {
+      "name": "catalog.json",
+      "bytes": 312305,
+      "sha256": "8bc74f31de02487a6c4676c1b0e1cf2fc68e0b44da2be5fe37d88dcf8fe7b314"
+    }
+  ]
+}
