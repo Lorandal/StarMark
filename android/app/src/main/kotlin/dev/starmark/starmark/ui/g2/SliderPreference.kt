@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.getValue
@@ -32,7 +33,9 @@ import top.yukonga.miuix.kmp.basic.BasicComponentColors
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
+import top.yukonga.miuix.kmp.icon.symbol.Next
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -309,11 +312,13 @@ private fun RowScope.SliderPreferenceArrowIcon(
     Image(
         modifier = Modifier
             .size(width = 10.dp, height = 16.dp)
+            .align(Alignment.CenterVertically)
+            .wrapContentSize(unbounded = true)
+            .size(width = 12.dp, height = 32.dp)
             .graphicsLayer {
                 scaleX = if (layoutDirection == LayoutDirection.Rtl) -1f else 1f
-            }
-            .align(Alignment.CenterVertically),
-        imageVector = MiuixIcons.Basic.ArrowRight,
+            },
+        painter = rememberSymbolPainter(MiuixIcons.Symbol.Next, weight = SymbolWeights.Light),
         contentDescription = null,
         colorFilter = tintFilter,
     )

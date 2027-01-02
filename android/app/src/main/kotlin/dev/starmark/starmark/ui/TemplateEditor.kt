@@ -25,8 +25,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -55,12 +53,12 @@ internal fun TemplateEditorTopBar(state: Map<*, *>, command: UiCommand) {
                         Text("保存", fontSize = 17.sp, maxLines = 1)
                     }
                     MorphingMoreMenu(listOfNotNull(
-                        MorphMenuEntry("history.undo", "撤销", MiuixIcons.Undo, history.flag("canUndo"), tag = "history.undo"),
-                        MorphMenuEntry("history.redo", "重做", MiuixIcons.Redo, history.flag("canRedo"), tag = "history.redo"),
+                        MorphMenuEntry("history.undo", "撤销", StarMarkIcons.Undo, history.flag("canUndo"), tag = "history.undo"),
+                        MorphMenuEntry("history.redo", "重做", StarMarkIcons.Redo, history.flag("canRedo"), tag = "history.redo"),
                         MorphMenuEntry("template.favorite", if (state.obj("template").flag("favorite")) "取消收藏" else "收藏水印"),
                         if (state.obj("template").flag("hasDiagnostics")) MorphMenuEntry("style.describe", "兼容性") else null,
-                        MorphMenuEntry("template.reset", "恢复默认", MiuixIcons.Refresh, tag = "template.reset"),
-                        MorphMenuEntry("navigate.back", "取消编辑", MiuixIcons.Close),
+                        MorphMenuEntry("template.reset", "恢复默认", StarMarkIcons.Refresh, tag = "template.reset"),
+                        MorphMenuEntry("navigate.back", "取消编辑", StarMarkIcons.Close),
                     ), onAction = { command.send(it) }, enabled = enabled, modifier = Modifier.size(48.dp), tag = "template.actions")
                 }
                 if (!separateTitle) title(Modifier.align(Alignment.Center).widthIn(max = titleMaxWidth))

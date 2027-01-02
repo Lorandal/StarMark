@@ -107,7 +107,7 @@ internal fun PortableGlassLayer(backdrop: Backdrop, radius: Dp, dark: Boolean, f
                 // itself depends on its window position, so moving a dialog must
                 // invalidate the recorded pixels even when source/effect stay aligned.
                 if (recordingPosition.isSpecified) {
-                    try { with(backdrop) { drawBackdrop(density, coordinates, null, 1) } }
+                    try { with(backdrop) { drawBackdrop(density, coordinates, null, 1f) } }
                     catch (error: Exception) {
                         android.util.Log.w("StarMarkMaterial", "Portable source failed; using Miuix", error)
                         failed = true

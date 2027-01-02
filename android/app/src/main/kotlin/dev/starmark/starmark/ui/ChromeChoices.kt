@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -44,7 +45,17 @@ import top.yukonga.miuix.kmp.basic.DropdownImpl as MiuixDropdownImpl
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.verticalScrollBar
+import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+@OptIn(ExperimentalScrollBarApi::class)
+@Composable
+internal fun Modifier.menuScroll(): Modifier {
+    val scroll = rememberScrollState()
+    return verticalScrollBar(scroll, trackPadding = PaddingValues(vertical = 12.dp),
+        isFadeEnabled = false, interactive = false).verticalScroll(scroll)
+}
 
 /** Native Miuix choice rows hosted in an anchored glass menu. */
 @Composable
@@ -101,6 +112,7 @@ internal fun ChromeSpinnerPreference(
         }
     }
     val actualEnabled = enabled && items.isNotEmpty()
+    LaunchedEffect(actualEnabled) { if (!actualEnabled) setExpanded(false) }
     ChromeChoiceAnchor(
         title = title,
         summary = summary,
@@ -129,7 +141,7 @@ internal fun ChromeSpinnerPreference(
         title = title,
         dialogButtonString = dialogButtonString,
         onDismissRequest = { setExpanded(false) },
-        onDismissFinished = { anchorHidden = false; onDismissFinished?.invoke() },
+        onDismissFinished = { if (!expanded) { anchorHidden = false; onDismissFinished?.invoke() } },
     )
 }
 
@@ -168,7 +180,7 @@ private fun ChromeChoiceAnchor(
         endActions = {
             Row(Modifier.onGloballyPositioned {
                 val p = it.localToScreen(Offset.Zero)
-                onAnchorBounds(Rect(p.x, p.y, p.x + it.size.width, p.y + it.size.height))
+                if (p.x.isFinite() && p.y.isFinite()) onAnchorBounds(Rect(p.x, p.y, p.x + it.size.width, p.y + it.size.height))
             }.graphicsLayer { alpha = anchorAlpha }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (!value.isNullOrEmpty()) {
                 Text(
@@ -208,6 +220,7 @@ internal fun ChromeDropdownMenu(
         }
     }
     val actualEnabled = enabled && entry.enabled && entry.items.isNotEmpty()
+    LaunchedEffect(actualEnabled) { if (!actualEnabled) setExpanded(false) }
     ChromeChoiceAnchor(title, null, null, modifier, actualEnabled, expanded, anchorHidden = anchorHidden, onAnchorBounds = { anchor = it }) { setExpanded(true) }
     ChromeMenuDialog(
         show = expanded,
@@ -215,7 +228,7 @@ internal fun ChromeDropdownMenu(
         entries = listOf(entry.copy(enabled = actualEnabled)),
         title = title,
         onDismissRequest = { setExpanded(false) },
-        onDismissFinished = { anchorHidden = false; onDismissFinished?.invoke() },
+        onDismissFinished = { if (!expanded) { anchorHidden = false; onDismissFinished?.invoke() } },
     )
 }
 
@@ -240,9 +253,13 @@ internal fun ChromeIconDropdownMenu(
         }
     }
     val actualEnabled = enabled && entry.enabled && entry.items.isNotEmpty()
+    LaunchedEffect(actualEnabled) { if (!actualEnabled) setExpanded(false) }
     IconButton(
         onClick = { setExpanded(true) },
-        modifier = modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).onGloballyPositioned { val p = it.localToScreen(Offset.Zero); anchor = Rect(p.x, p.y, p.x + it.size.width, p.y + it.size.height) },
+        modifier = modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).onGloballyPositioned {
+            val p = it.localToScreen(Offset.Zero)
+            if (p.x.isFinite() && p.y.isFinite()) anchor = Rect(p.x, p.y, p.x + it.size.width, p.y + it.size.height)
+        },
         enabled = actualEnabled,
         content = content,
     )
@@ -299,7 +316,7 @@ internal fun ChromeMenuDialog(
                 TextButton("返回上一级", hapticClick { path = displayedPath.dropLast(1) }, enabled = interactive)
             }
             key(displayedPath) {
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                Column(Modifier.weight(1f, fill = false).menuScroll()) {
                     val colors = DropdownDefaults.dropdownColors(
                         containerColor = Color.Transparent,
                         selectedContainerColor = Color.Transparent,
@@ -333,7 +350,7 @@ internal fun ChromeMenuDialog(
                 }
             }
             dialogButtonString?.let { label ->
-                TextButton(label, onDismissRequest, Modifier.fillMaxWidth())
+                TextButton(label, onDismissRequest, Modifier.fillMaxWidth(), enabled = interactive)
             }
         }
     }

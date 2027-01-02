@@ -10,8 +10,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.More
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -68,7 +66,7 @@ internal fun StyleCard(style: Map<*, *>, busy: Boolean, command: UiCommand, afte
                     DropdownItem("应用样式", enabled = !busy, onClick = { command.send("style.apply", "id" to id); afterApply() }),
                     DropdownItem("导出完整 ZIP", enabled = !busy, onClick = { command.send("style.export", "id" to id) }),
                 )), modifier = Modifier.testTag("style.$id.more"), enabled = !busy,
-            ) { Icon(MiuixIcons.More, "样式操作") }
+            ) { Icon(StarMarkIcons.More, "样式操作") }
         }
     }
 }

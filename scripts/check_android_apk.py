@@ -49,10 +49,26 @@ def validate_apk(path, expected_abis):
         corrupt = archive.testzip()
         if corrupt is not None:
             raise ValueError(f'APK CRC failed: {corrupt}')
-        index_path = 'assets/flutter_assets/assets/watermarks/index.json'
+        root = 'assets/flutter_assets/assets/'
+        index_path = root + 'watermarks/offline/index.json'
+        if index_path not in names:
+            index_path = root + 'watermarks/index.json'
+        elif root + 'fonts/MiSansVF.ttf' in names:
+            raise ValueError('Downloaded MiSans must not be bundled in the APK')
         if index_path in names:
             from PIL import Image
             index = json.loads(archive.read(index_path))
+            if '/offline/' in index_path:
+                files = {index_path}
+                for row in index['styles']:
+                    for key, asset in row['resources'].items():
+                        entry = 'assets/flutter_assets/' + asset
+                        if entry.startswith(root + 'watermarks/'):
+                            files.add(entry)
+                        if hashlib.sha256(archive.read(entry)).hexdigest() != row['sha256'][key]:
+                            raise ValueError(f'Watermark digest mismatch: {asset}')
+                if files != {p for p in names if p.startswith(root + 'watermarks/') and not p.endswith('/')}:
+                    raise ValueError('Watermark payload does not match the offline index')
             for row in index['styles']:
                 with Image.open(io.BytesIO(archive.read('assets/flutter_assets/' + row['preview']))) as image:
                     if image.width * 4 != image.height * 5:

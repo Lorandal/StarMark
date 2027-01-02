@@ -17,15 +17,24 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -39,16 +48,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -90,20 +105,13 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.basic.VerticalDivider
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Add
-import top.yukonga.miuix.kmp.icon.extended.Edit
-import top.yukonga.miuix.kmp.icon.extended.Favorites
-import top.yukonga.miuix.kmp.icon.extended.Home
-import top.yukonga.miuix.kmp.icon.extended.Image
-import top.yukonga.miuix.kmp.icon.extended.More
-import top.yukonga.miuix.kmp.icon.extended.Settings
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
+import top.yukonga.miuix.kmp.preference.TextFieldPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** Expected-55 checklist, in the same order as the approved Miuix design specification. */
+/** Keep the original 55 stable names and order for existing UI automation. */
 val CatalogComponentNames: List<String> = listOf(
     // Scaffold: 1.
     "Scaffold",
@@ -113,7 +121,7 @@ val CatalogComponentNames: List<String> = listOf(
     "SearchBar", "Switch", "Checkbox", "RadioButton", "Slider", "NumberPicker",
     "ProgressIndicator", "Snackbar", "Tooltip", "Badge", "Icon", "FloatingActionButton",
     "FloatingToolbar", "Divider", "PullToRefresh", "ColorPalette", "ColorPicker",
-    // Extensions: 24.
+    // Extensions: the original 24, plus the RC08 input and segmented controls.
     "ArrowPreference", "SwitchPreference", "CheckboxPreference", "RadioButtonPreference",
     "SliderPreference", "RangeSliderPreference", "OverlayListPopup", "OverlayCascadingListPopup",
     "OverlayDropdownPreference", "OverlaySpinnerPreference", "OverlayDropdownMenu",
@@ -121,9 +129,30 @@ val CatalogComponentNames: List<String> = listOf(
     "OverlayDialog", "WindowListPopup", "WindowCascadingListPopup", "WindowDropdownPreference",
     "WindowSpinnerPreference", "WindowDropdownMenu", "WindowIconDropdownMenu",
     "WindowIconCascadingDropdownMenu", "WindowBottomSheet", "WindowDialog",
+    "TextFieldPreference", "GlassSegmentedTabRow",
 )
 
 private val CatalogOptions = listOf("人像", "旅途", "夜景")
+
+/** BasicTextField scrolls just the caret above the IME. Keep the whole decorated
+ * input and the lower gutter visible too, including when the keyboard resizes. */
+@Composable
+private fun Modifier.catalogInput(): Modifier {
+    val requester = remember { BringIntoViewRequester() }
+    var focused by remember { mutableStateOf(false) }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val density = LocalDensity.current
+    val ime = WindowInsets.ime.getBottom(density)
+    val gutter = with(density) { 16.dp.toPx() }
+    LaunchedEffect(focused, ime, size, gutter) {
+        if (!focused || ime <= 0 || size.height == 0) return@LaunchedEffect
+        // Re-evaluate after imePadding has resized the list and the caret has moved.
+        withFrameNanos { }
+        requester.bringIntoView(Rect(0f, 0f, size.width.toFloat(), size.height + gutter))
+    }
+    return bringIntoViewRequester(requester).onSizeChanged { size = it }
+        .onFocusChanged { focused = it.hasFocus }
+}
 
 /**
  * Local, disposable demo state only. No native bridge, file, photograph or settings commands.
@@ -133,19 +162,24 @@ private val CatalogOptions = listOf("人像", "旅途", "夜景")
 fun ComponentCatalog(chromeInsets: PaddingValues = PaddingValues()) {
     val scope = rememberCoroutineScope()
     val layers = remember(scope) { CatalogLayers(scope) }
+    // The shell includes IME clearance in chromeInsets. Apply it to the viewport
+    // so the focused field scrolls into view, without adding it to the tail twice.
+    val ime = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    val direction = LocalLayoutDirection.current
     LazyColumn(
-        modifier = Modifier.fillMaxSize().testTag("component.catalog"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp).withChromeInsets(chromeInsets),
+        modifier = Modifier.fillMaxSize().imePadding().testTag("component.catalog"),
+        contentPadding = PaddingValues(
+            start = 16.dp + chromeInsets.calculateStartPadding(direction),
+            end = 16.dp + chromeInsets.calculateEndPadding(direction),
+            top = 12.dp + chromeInsets.calculateTopPadding(),
+            bottom = 32.dp + (chromeInsets.calculateBottomPadding() - ime).coerceAtLeast(0.dp),
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "catalog.intro") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Miuix 组件预览", style = MiuixTheme.textStyles.title1)
-                Text("55 项 · 1 个脚手架 · 30 个基础 · 24 个扩展")
-                Text(
-                    "这里的输入、选择和刷新只影响示例。弹出层保留组件选项与操作，统一使用应用的玻璃外观；可点空白处、返回或关闭按钮退出。",
-                    style = MiuixTheme.textStyles.footnote1,
-                )
+                Text("Miuix 组件预览 · ${CatalogComponentNames.size} 项", style = MiuixTheme.textStyles.title1)
+                Text("操作仅影响示例", style = MiuixTheme.textStyles.footnote1)
             }
         }
         items(CatalogComponentNames, key = { it }, contentType = { "component" }) { name ->
@@ -154,7 +188,7 @@ fun ComponentCatalog(chromeInsets: PaddingValues = PaddingValues()) {
                     when (name) {
                         "Scaffold" -> "脚手架 · 1"
                         "Surface" -> "基础组件 · 30"
-                        else -> "扩展组件 · 24"
+                        else -> "扩展组件 · 26"
                     },
                 )
             }
@@ -245,7 +279,7 @@ private fun CatalogSample(name: String, layers: CatalogLayers) {
             BasicComponent(
                 title = "示例项目",
                 summary = "已点击 $count 次",
-                startAction = { Icon(MiuixIcons.Image, "照片示例") },
+                startAction = { Icon(StarMarkIcons.Image, "照片示例") },
                 onClick = { count++ },
             )
         }
@@ -256,7 +290,7 @@ private fun CatalogSample(name: String, layers: CatalogLayers) {
                 subtitle = "更多操作 $count 次",
                 defaultWindowInsetsPadding = false,
                 actions = {
-                    IconButton(onClick = { count++ }) { Icon(MiuixIcons.More, "示例更多操作") }
+                    IconButton(onClick = { count++ }) { Icon(StarMarkIcons.More, "示例更多操作") }
                 },
             )
         }
@@ -287,7 +321,7 @@ private fun CatalogSample(name: String, layers: CatalogLayers) {
         "IconButton" -> {
             var count by rememberSaveable { mutableIntStateOf(0) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { count++ }) { Icon(MiuixIcons.Add, "增加示例计数") }
+                IconButton(onClick = { count++ }) { Icon(StarMarkIcons.Add, "增加示例计数") }
                 Text("计数：$count")
             }
         }
@@ -297,7 +331,7 @@ private fun CatalogSample(name: String, layers: CatalogLayers) {
                 "照片里的每一刻 · StarMark",
                 style = if (large) MiuixTheme.textStyles.title1 else MiuixTheme.textStyles.main,
             )
-            Text("MiSans 字体继承自应用主题", style = MiuixTheme.textStyles.footnote1)
+            Text("字体继承自应用主题", style = MiuixTheme.textStyles.footnote1)
             Button(onClick = { large = !large }) { Text("切换文字层级") }
         }
         "SmallTitle" -> {
@@ -306,11 +340,11 @@ private fun CatalogSample(name: String, layers: CatalogLayers) {
             Button(onClick = { alternate = !alternate }) { Text("切换标题") }
         }
         "TextField" -> {
-            var value by rememberSaveable { mutableStateOf("StarMark") }
+            val value = rememberTextFieldState("StarMark")
             HalfWidthTextInput {
-                TextField(value = value, onValueChange = { value = it }, label = "示例文字")
+                TextField(state = value, label = "示例文字", modifier = Modifier.catalogInput())
             }
-            Text("${value.length} 个字符", style = MiuixTheme.textStyles.footnote1)
+            Text("${value.text.length} 个字符", style = MiuixTheme.textStyles.footnote1)
         }
         "SearchBar" -> CatalogSearchBar()
         "Switch" -> {
@@ -364,7 +398,7 @@ private fun CatalogSample(name: String, layers: CatalogLayers) {
         "Badge" -> {
             var count by rememberSaveable { mutableIntStateOf(3) }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(MiuixIcons.Image, "示例照片")
+                Icon(StarMarkIcons.Image, "示例照片")
                 Badge { Text(count.toString()) }
                 Badge()
             }
@@ -373,7 +407,7 @@ private fun CatalogSample(name: String, layers: CatalogLayers) {
         "Icon" -> {
             var highlighted by rememberSaveable { mutableStateOf(false) }
             Icon(
-                MiuixIcons.Favorites,
+                StarMarkIcons.Favorites,
                 if (highlighted) "已标记的示例图标" else "示例图标",
                 modifier = Modifier.size(40.dp),
                 tint = if (highlighted) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
@@ -383,7 +417,7 @@ private fun CatalogSample(name: String, layers: CatalogLayers) {
         "FloatingActionButton" -> {
             var count by rememberSaveable { mutableIntStateOf(0) }
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                FloatingActionButton(onClick = { count++ }) { Icon(MiuixIcons.Add, "增加示例项目") }
+                FloatingActionButton(onClick = { count++ }) { Icon(StarMarkIcons.Add, "增加示例项目") }
                 Text("示例项目：$count")
             }
         }
@@ -391,9 +425,9 @@ private fun CatalogSample(name: String, layers: CatalogLayers) {
             var selection by rememberSaveable { mutableStateOf("编辑") }
             FloatingToolbar {
                 Row {
-                    IconButton(onClick = { selection = "编辑" }) { Icon(MiuixIcons.Edit, "预览编辑工具") }
-                    IconButton(onClick = { selection = "照片" }) { Icon(MiuixIcons.Image, "预览照片工具") }
-                    IconButton(onClick = { selection = "设置" }) { Icon(MiuixIcons.Settings, "预览设置工具") }
+                    IconButton(onClick = { selection = "编辑" }) { Icon(StarMarkIcons.Edit, "预览编辑工具") }
+                    IconButton(onClick = { selection = "照片" }) { Icon(StarMarkIcons.Image, "预览照片工具") }
+                    IconButton(onClick = { selection = "设置" }) { Icon(StarMarkIcons.Settings, "预览设置工具") }
                 }
             }
             Text("当前工具：$selection")
@@ -458,6 +492,22 @@ private fun CatalogSample(name: String, layers: CatalogLayers) {
         "OverlayIconCascadingDropdownMenu", "WindowIconCascadingDropdownMenu" -> CatalogMenu(name, layers)
         "OverlayBottomSheet", "WindowBottomSheet" -> CatalogBottomSheet(name, layers)
         "OverlayDialog", "WindowDialog" -> CatalogDialog(name, layers)
+        "TextFieldPreference" -> TextFieldPreference(
+            state = rememberTextFieldState("旅途"),
+            title = "预设名称",
+            placeholder = "输入名称",
+            modifier = Modifier.testTag("component.$name.input").catalogInput(),
+            insideMargin = PaddingValues(vertical = 8.dp),
+        )
+        "GlassSegmentedTabRow" -> {
+            var selected by rememberSaveable { mutableIntStateOf(0) }
+            EditorSegmentedTabs(
+                tabs = listOf("各自水印", "统一水印"),
+                selectedIndex = selected,
+                onSelect = { selected = it },
+                modifier = Modifier.fillMaxWidth().testTag("component.$name.control"),
+            )
+        }
         else -> error("Missing real Miuix sample for $name")
     }
 }
@@ -486,7 +536,7 @@ private fun CatalogScaffold() {
 private fun CatalogNavigationBar() {
     var selected by rememberSaveable { mutableIntStateOf(0) }
     NavigationBar(defaultWindowInsetsPadding = false) {
-        listOf(MiuixIcons.Home, MiuixIcons.Image, MiuixIcons.Settings).forEachIndexed { index, icon ->
+        listOf(StarMarkIcons.Home, StarMarkIcons.Image, StarMarkIcons.Settings).forEachIndexed { index, icon ->
             NavigationBarItem(selected == index, { selected = index }, icon, listOf("主页", "照片", "设置")[index])
         }
     }
@@ -499,7 +549,7 @@ private fun CatalogNavigationRail() {
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     Row(modifier = Modifier.fillMaxWidth().height((264 * fontScale).dp)) {
         NavigationRail(defaultWindowInsetsPadding = false) {
-            listOf(MiuixIcons.Home, MiuixIcons.Image, MiuixIcons.Settings).forEachIndexed { index, icon ->
+            listOf(StarMarkIcons.Home, StarMarkIcons.Image, StarMarkIcons.Settings).forEachIndexed { index, icon ->
                 NavigationRailItem(selected == index, { selected = index }, icon, listOf("主页", "照片", "设置")[index])
             }
         }
@@ -522,6 +572,7 @@ private fun CatalogSearchBar() {
             InputField(
                 query, { query = it }, onSearch = { expanded = true },
                 expanded = expanded, onExpandedChange = { expanded = it }, label = "搜索示例分类",
+                modifier = Modifier.catalogInput(),
             )
         },
         outsideEndAction = { Button(onClick = { expanded = false }) { Text("收起") } },
@@ -637,7 +688,7 @@ private fun CatalogSpinnerPreference(name: String, layers: CatalogLayers) {
     var selected by rememberSaveable { mutableIntStateOf(0) }
     var dialogSelected by rememberSaveable { mutableIntStateOf(1) }
     val items = CatalogOptions.map { label ->
-        DropdownItem(text = label, summary = "示例分类说明", icon = { Icon(MiuixIcons.Image, null, it) })
+        DropdownItem(text = label, summary = "示例分类说明", icon = { Icon(StarMarkIcons.Image, null, it) })
     }
     val dialogOwner = "$name/dialog"
     ChromeSpinnerPreference(
@@ -672,7 +723,7 @@ private fun CatalogMenu(name: String, layers: CatalogLayers) {
             enabled = enabled, onExpandedChange = expanded,
             onDismissFinished = { layers.finished(name) },
         ) {
-            Icon(MiuixIcons.More, if (cascading) "打开级联图标菜单" else "打开图标菜单")
+            Icon(StarMarkIcons.More, if (cascading) "打开级联图标菜单" else "打开图标菜单")
         }
     } else {
         ChromeDropdownMenu(
@@ -705,22 +756,21 @@ private fun catalogCascadingEntries(selected: String, select: (String) -> Unit):
 @Composable
 private fun CatalogBottomSheet(name: String, layers: CatalogLayers) {
     var value by rememberSaveable { mutableFloatStateOf(0.5f) }
-    var label by rememberSaveable { mutableStateOf("示例面板") }
+    val label = rememberTextFieldState("示例面板")
     val content: @Composable () -> Unit = {
         Column(
             modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text("这是可以编辑的预览面板")
             HalfWidthTextInput {
-                TextField(label, { label = it }, label = "预览名称", singleLine = true)
+                TextField(state = label, label = "预览名称", lineLimits = TextFieldLineLimits.SingleLine)
             }
             SliderPreference(value, { value = it }, title = "预览强度", valueText = "${(value * 100).toInt()}%")
             Button(onClick = { layers.close(name) }, modifier = Modifier.fillMaxWidth()) { Text("完成预览") }
         }
     }
-    Button(onClick = { layers.open(name) }, enabled = layers.available(name)) { Text("打开底部面板") }
-    Text("$label · ${(value * 100).toInt()}%")
+    Button(onClick = { layers.open(name) }, enabled = layers.available(name), modifier = Modifier.testTag("modal.$name")) { Text("打开底部面板") }
+    Text("${label.text} · ${(value * 100).toInt()}%")
     ChromeBottomSheet(
         show = layers.shown(name), title = "示例面板", onDismissRequest = { layers.close(name) },
         onDismissFinished = { layers.finished(name) }, content = content,
@@ -729,7 +779,7 @@ private fun CatalogBottomSheet(name: String, layers: CatalogLayers) {
 
 @Composable
 private fun CatalogDialog(name: String, layers: CatalogLayers) {
-    var value by rememberSaveable { mutableStateOf("示例名称") }
+    val value = rememberTextFieldState("示例名称")
     var saved by rememberSaveable { mutableStateOf("尚未确认") }
     val content: @Composable () -> Unit = {
         Column(
@@ -737,17 +787,17 @@ private fun CatalogDialog(name: String, layers: CatalogLayers) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             HalfWidthTextInput {
-                TextField(value, { value = it }, label = "示例名称", singleLine = true)
+                TextField(state = value, label = "示例名称", lineLimits = TextFieldLineLimits.SingleLine)
             }
             // Vertical actions keep both actions reachable at a large system font scale.
-            Button(onClick = { saved = value; layers.close(name) }, modifier = Modifier.fillMaxWidth()) { Text("确认") }
+            Button(onClick = { saved = value.text.toString(); layers.close(name) }, modifier = Modifier.fillMaxWidth()) { Text("确认") }
             Button(onClick = { layers.close(name) }, modifier = Modifier.fillMaxWidth()) { Text("取消") }
         }
     }
-    Button(onClick = { layers.open(name) }, enabled = layers.available(name)) { Text("打开对话框") }
+    Button(onClick = { layers.open(name) }, enabled = layers.available(name), modifier = Modifier.testTag("modal.$name")) { Text("打开对话框") }
     Text("结果：$saved")
     ChromeDialog(
-        show = layers.shown(name), title = "示例对话框", summary = "输入后确认，或取消关闭。",
+        show = layers.shown(name), title = "示例对话框",
         onDismissRequest = { layers.close(name) }, onDismissFinished = { layers.finished(name) }, content = content,
     )
 }

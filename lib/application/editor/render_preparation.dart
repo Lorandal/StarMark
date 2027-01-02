@@ -8,7 +8,9 @@ import '../../domain/xiaomi/layout.dart';
 import '../../domain/xiaomi/xiaomi_capabilities.dart';
 import '../../infrastructure/catalog/factory_watermarks.dart';
 import '../../infrastructure/editor/editor_resources.dart';
+import '../../infrastructure/editor/mi_sans.dart';
 import '../../infrastructure/editor/package_decoder.dart';
+import '../../protocol/staruw/contract.dart' show staruwEqual;
 import '../../protocol/staruw/staruw_native_adapter.dart';
 import '../../rendering/model_lockup.dart';
 import '../../rendering/xiaomi_renderer.dart';
@@ -71,6 +73,7 @@ final class RenderPreparation {
         images: resources.images,
         vectors: resources.vectors,
         fonts: {
+          'mi-sans': fallbackFamily(doc),
           ...resources.fonts,
           for (final entry
               in (doc.resourceBindings['fonts'] as Map? ?? {}).entries)
@@ -184,10 +187,11 @@ final class RenderPreparation {
 
   String fallbackFamily(EditDocument doc) {
     final path = (doc.resourceBindings['fonts'] as Map? ?? {})['mi-sans'];
-    return assets.packageFor(doc.packageId)?.fonts[path] ?? 'MiSans';
+    return assets.packageFor(doc.packageId)?.fonts[path] ?? miSansFamily;
   }
 
   final _retiredFactoryDefinitions = Expando<bool>();
+  final _downloadedDefinitions = Expando<({Object current, bool changed})>();
   EditDocument currentFactoryMarks(EditDocument old) {
     if (!FactoryWatermarkCatalog.isFactoryId(old.packageId) ||
         old.isStaruw ||
@@ -195,6 +199,27 @@ final class RenderPreparation {
       return old;
     }
     final definition = old.xiaomiConfig!;
+    final updated = assets.factoryCatalog
+        ?.downloadedStyle(old.packageId)
+        ?.document
+        .xiaomiConfig;
+    if (identical(definition, updated)) return old;
+    // Download updates may rename resources. Only refresh the immutable OEM
+    // layout for the same factory and OEM ID. Never replace a user's choices.
+    final previousMeta = definition['metadata'],
+        currentMeta = updated?['metadata'];
+    if (updated != null &&
+        previousMeta is Map &&
+        currentMeta is Map &&
+        currentMeta['id'] != null &&
+        previousMeta['id'] == currentMeta['id']) {
+      var cached = _downloadedDefinitions[definition];
+      if (cached == null || !identical(cached.current, updated)) {
+        cached = (current: updated, changed: !staruwEqual(definition, updated));
+        _downloadedDefinitions[definition] = cached;
+      }
+      if (cached.changed) return old.copyWith(xiaomiConfig: updated);
+    }
     final retired = _retiredFactoryDefinitions[definition] ??= (() {
       final source = jsonEncode(definition);
       // Earlier holiday drafts already use SVG marks, but embed the original

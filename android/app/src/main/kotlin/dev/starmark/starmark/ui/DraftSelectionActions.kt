@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.snap
@@ -26,11 +28,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Share
-import top.yukonga.miuix.kmp.icon.extended.SelectAll
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** The selection surface uses the same rounded press backdrop as ordinary navigation. */
@@ -50,37 +47,37 @@ internal fun SelectionActions(enabled: Boolean, hasSelection: Boolean, allSelect
     val shape = MiuixCornerShape(24.5.dp, navigationCornerKind(LocalDensity.current.fontScale))
     @Composable fun RowScope.Action(label: String, tag: String, icon: ImageVector, active: Boolean, selected: Boolean = false,
         feedback: HapticFeedbackType = HapticFeedbackType.ContextClick, click: () -> Unit) {
-        val interaction = remember { MutableInteractionSource() }
+        val interaction = remember(active) { MutableInteractionSource() }
+        var taps by remember { mutableIntStateOf(0) }
         val pressed by interaction.collectIsPressedAsState()
         val hovered by interaction.collectIsHoveredAsState()
         val focused by interaction.collectIsFocusedAsState()
         val effects = LocalStarMarkEffects.current
         val dark = MiuixTheme.colorScheme.background.luminance() < .5f
         val held = active && pressed
-        val highlighted = held || (active && (hovered || focused))
-        val fraction by animateFloatAsState(if (highlighted) 1f else 0f,
-            animationSpec = if (effects.reduceMotion) snap() else tween(200, easing = LinearEasing), label = "draftActionPressAlpha")
-        val shrink by animateFloatAsState(if (held) 1f else 0f,
-            animationSpec = if (effects.reduceMotion) snap() else tween(200, easing = LinearEasing), label = "draftActionPressInset")
+        val hover by animateFloatAsState(if (active && (hovered || focused)) 1f else 0f,
+            animationSpec = if (effects.reduceMotion || !active) snap() else tween(200, easing = LinearEasing), label = "actionHover")
+        val shrink by rememberNavigationPress(held, taps, active, effects.reduceMotion)
         val color = (if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface)
             .copy(alpha = if (!active) .38f else if (held) .6f else 1f)
         val backdropColor = navigationOverlay(dark, pressed = held || !(active && (hovered || focused)),
             hovered = !held && active && (hovered || focused))
-        Box(Modifier.weight(1f).fillMaxHeight()
-            .navigationPressFace(shape, backdropColor, inset = navigationInset.dp, progress = { shrink }, alpha = { fraction })
+        Box(Modifier.weight(1f).fillMaxHeight().barPressGuard(active)
+            .navigationPressFace(shape, backdropColor, inset = navigationInset.dp, progress = { shrink },
+                alpha = { if (active) maxOf(hover, shrink, if (held) 1f else 0f) else 0f })
             .testTag(tag).semantics {
             contentDescription = label
             if (tag == "$prefix.selection.all") stateDescription = if (allSelected) "已全选" else "未全选"
         }.clickable(enabled = active, role = Role.Button, interactionSource = interaction, indication = null,
-            onClick = hapticClick(feedback, onClick = click)), contentAlignment = Alignment.Center) {
+            onClick = hapticClick(feedback) { taps++; click() }), contentAlignment = Alignment.Center) {
             Icon(icon, null, Modifier.size(28.dp), tint = color)
         }
     }
     Row(Modifier.fillMaxSize().padding(horizontal = 3.dp)) {
-        Action("取消选择$subject", "$prefix.selection.cancel", MiuixIcons.Close, enabled, click = onCancel)
-        if (onExport != null) Action("导出选中的水印", "watermarks.export", MiuixIcons.Share, enabled && hasSelection, click = onExport)
-        Action(if (allSelected) "取消全选$subject" else "全选$subject", "$prefix.selection.all", MiuixIcons.SelectAll, enabled,
+        Action("取消选择$subject", "$prefix.selection.cancel", StarMarkIcons.Close, enabled, click = onCancel)
+        if (onExport != null) Action("导出选中的水印", "watermarks.export", StarMarkIcons.Share, enabled && hasSelection, click = onExport)
+        Action(if (allSelected) "取消全选$subject" else "全选$subject", "$prefix.selection.all", StarMarkIcons.SelectAll, enabled,
             selected = allSelected, feedback = toggleHaptic(allSelected), click = onToggleAll)
-        Action("删除选中的$subject", "$prefix.delete", MiuixIcons.Delete, enabled && canDelete, click = onDelete)
+        Action("删除选中的$subject", "$prefix.delete", StarMarkIcons.Delete, enabled && canDelete, click = onDelete)
     }
 }

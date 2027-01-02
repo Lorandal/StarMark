@@ -29,11 +29,17 @@ final class EditorStorage {
       },
     );
     if (storedStyles != null) {
+      final removed = await watermarkRepository.removedIds();
       final legacy = (storedStyles as List)
           .map((e) => StylePreset.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
       for (final style in legacy) {
-        if (userStyles.any((s) => s.id == style.id)) continue;
+        if (style.factory ||
+            style.id.startsWith('factory-') ||
+            removed.contains(style.id) ||
+            userStyles.any((s) => s.id == style.id)) {
+          continue;
+        }
         try {
           final pkg = await WatermarkPackageBuilder(
             watermarkRepository,

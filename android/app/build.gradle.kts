@@ -38,7 +38,7 @@ val starMarkVersionName = "$starMarkChannel.$starMarkBase.${starMarkIteration}_$
 
 android {
     namespace = "dev.starmark.starmark"
-    compileSdkVersion("android-37.0")
+    compileSdkVersion("android-37.2")
     ndkVersion = "28.2.13676358"
 
     compileOptions {
@@ -117,18 +117,21 @@ flutter {
     source = "../.."
 }
 
-// Replace Miuix's single-cubic/SDF corners with the API-compatible G2 implementation.
+// Provide StarMark's G2 implementation of the squircle API for both UI and Glass.
 configurations.configureEach {
     exclude(group = "top.yukonga.miuix.kmp", module = "miuix-squircle")
     exclude(group = "top.yukonga.miuix.kmp", module = "miuix-squircle-android")
 }
 
+val miuixVersion = "0.9.5-rc08"
 dependencies {
     implementation("dev.chrisbanes.haze:haze-glass-android:2.1.0")
-    implementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.4")
-    implementation("top.yukonga.miuix.kmp:miuix-preference-android:0.9.4")
-    implementation("top.yukonga.miuix.kmp:miuix-icons-android:0.9.4")
-    implementation("top.yukonga.miuix.kmp:miuix-blur-android:0.9.4")
+    implementation("top.yukonga.miuix.kmp:miuix-ui-android:$miuixVersion")
+    implementation("top.yukonga.miuix.kmp:miuix-preference-android:$miuixVersion")
+    implementation("top.yukonga.miuix.kmp:miuix-icons-symbol-android:$miuixVersion")
+    implementation("top.yukonga.miuix.kmp:miuix-blur-android:$miuixVersion")
+    implementation("top.yukonga.miuix.kmp:miuix-material-android:$miuixVersion")
+    implementation("top.yukonga.miuix.kmp:miuix-glass-android:$miuixVersion")
     implementation("androidx.activity:activity-compose:1.12.3")
     implementation("androidx.window:window:1.2.0")
     implementation("androidx.exifinterface:exifinterface:1.4.2")

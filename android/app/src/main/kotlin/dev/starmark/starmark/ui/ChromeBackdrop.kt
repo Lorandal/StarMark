@@ -47,7 +47,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
+import top.yukonga.miuix.kmp.glass.GlassDialogDefaults
+import top.yukonga.miuix.kmp.glass.GlassNavigationBarDefaults
+import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
+import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
+import top.yukonga.miuix.kmp.glass.glassPanel
+import top.yukonga.miuix.kmp.material.GlassCapsule
+import top.yukonga.miuix.kmp.material.GlassShape
+import top.yukonga.miuix.kmp.material.internal.InternalGraphicsResourceApi
 import top.yukonga.miuix.kmp.blur.*
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Records only the scrolling native page, never chrome, popups or the Flutter photo layer. */
@@ -172,11 +182,12 @@ private fun PortableChromeSurface(
     val backdrop = LocalChromeBackdrop.current
     val dark = MiuixTheme.colorScheme.background.luminance() < .5f
     val glass = effects.glass && backdrop != null && isRuntimeShaderSupported()
-    val portable = portableMaterialBackend(effects.glass, effects.systemGlass, backdrop != null,
+    val miuix = effects.miuixGlass && glass
+    val portable = !miuix && portableMaterialBackend(effects.glass, effects.systemGlass, backdrop != null,
         isRuntimeShaderSupported(), LocalPortableGlassEnabled.current) == PortableMaterialBackend.Haze
     val navigation = role == ChromeMaterialRole.Navigation
     val shape = MiuixCornerShape(cornerRadius, cornerKind)
-    val material = if (glass) Modifier.textureBlur(
+    val material = if (miuix) Modifier else if (glass) Modifier.textureBlur(
         backdrop = requireNotNull(backdrop), shape = shape, blurRadius = if (role == ChromeMaterialRole.Modal || role == ChromeMaterialRole.Popup) ChromeMaterialRecipe.modalBlurRadiusDp else ChromeMaterialRecipe.blurRadiusDp,
         colors = BlurDefaults.blurColors((if (navigation || role == ChromeMaterialRole.HeaderButton) ChromeMaterialRecipe.glass(dark) else ChromeMaterialRecipe.frosted(dark)).map {
             BlendColorEntry(Color(it.argb), BlurBlendMode(it.mode))
@@ -184,7 +195,7 @@ private fun PortableChromeSurface(
     ) else Modifier.background(Color(if (navigation) ChromeMaterialRecipe.navigationSolid(dark) else ChromeMaterialRecipe.solid(dark)), shape)
     // Every frosted role shares one subdued edge, including the Miuix fallback.
     // Haze already provides optical reflection; an opaque white border doubles it.
-    val rim = if (!showRim) Modifier
+    val rim = if (miuix || !showRim) Modifier
     else if (glass && effects.mode == GlassMode.Frosted) Modifier.frostedEdge(shape, dark)
     else if ((navigation || portable) && glass) Modifier.border(1.dp, Brush.verticalGradient(listOf(
         Color.White.copy(alpha = if (dark) { if (portable) .38f else .14f } else .80f),
@@ -203,16 +214,50 @@ private fun PortableChromeSurface(
             spotColor = Color.Black.copy(alpha = spotAlpha))
     Surface(shell, shape = shape, color = Color.Transparent, shadowElevation = 0.dp) {
         Box(rim.then(if (portable) Modifier else material), propagateMinConstraints = true) {
-            if (portable) Box(Modifier.matchParentSize()) { PortableGlassLayer(requireNotNull(backdrop), cornerRadius, dark, material, cornerKind) }
+            // Surface owns the G2 clip and shadow. Only the background samples the scene.
+            if (miuix) {
+                Box(Modifier.matchParentSize().miuixChromePanel(requireNotNull(backdrop), shape, role,
+                    showRim && LocalGlassActionRim.current))
+            } else if (portable) {
+                Box(Modifier.matchParentSize()) { PortableGlassLayer(requireNotNull(backdrop), cornerRadius, dark, material, cornerKind) }
+            }
             scopedContent()
         }
     }
 }
 
+@Composable
+private fun Modifier.miuixChromePanel(
+    backdrop: Backdrop,
+    shape: MiuixCornerShape,
+    role: ChromeMaterialRole,
+    showRim: Boolean,
+): Modifier {
+    val silhouette = remember(shape) {
+        if (shape.kind == CornerKind.Fixed) GlassShape(shape.radius) else GlassCapsule(extension = 1f)
+    }
+    val material = when (role) {
+        ChromeMaterialRole.Navigation -> GlassNavigationBarDefaults.material()
+        ChromeMaterialRole.Modal -> GlassDialogDefaults.material()
+        ChromeMaterialRole.Popup -> GlassPopupDefaults.material()
+        ChromeMaterialRole.HeaderButton, ChromeMaterialRole.Standard -> GlassTopAppBarDefaults.buttonMaterial()
+    }
+    val stroke = if (!showRim) null else when (role) {
+        ChromeMaterialRole.Navigation -> GlassNavigationBarDefaults.stroke()
+        ChromeMaterialRole.Modal -> GlassDialogDefaults.stroke()
+        ChromeMaterialRole.Popup -> GlassPopupDefaults.stroke()
+        ChromeMaterialRole.HeaderButton, ChromeMaterialRole.Standard -> GlassTopAppBarDefaults.buttonStroke()
+    }
+    return glassPanel(backdrop = backdrop, shape = silhouette, material = material,
+        stroke = stroke, shadow = null, shading = false)
+}
+
 /** Keep text sharp; blur and tint fade to the untouched scrolling page at the lower edge. */
+@OptIn(InternalGraphicsResourceApi::class)
 @Composable
 internal fun ChromeTopBar(settingsPane: Boolean = false, foldEditorBand: androidx.compose.ui.unit.Dp? = null,
                           home: Boolean = false,
+                          bandAlpha: () -> Float = { 1f },
                           content: @Composable () -> Unit) {
     val backdrop = LocalChromeBackdrop.current
     val effects = LocalStarMarkEffects.current
@@ -225,7 +270,8 @@ internal fun ChromeTopBar(settingsPane: Boolean = false, foldEditorBand: android
     // gradient just below the compact toolbar. The old .44 page-color blend
     // washed out photos; normalizing against the expandable title also stretched
     // the blur during collapse. A fixed band avoids both changes in appearance.
-    val bandHeight = foldEditorBand ?: (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp)
+    val bandHeight = foldEditorBand ?: (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
+        TopAppBarDefaults.CollapsedHeight + GlassTopAppBarDefaults.ProgressiveBlurOverhang)
     val foldTint = if (foldEditorBand == null) Modifier else Modifier.background(Brush.verticalGradient(
         0f to background.copy(alpha = .60f), .55f to background.copy(alpha = .30f), 1f to background.copy(alpha = 0f)))
     // Match Miuix TopAppBar's hit policy, including our SVG brand header.
@@ -233,14 +279,18 @@ internal fun ChromeTopBar(settingsPane: Boolean = false, foldEditorBand: android
         // The Settings fade continues below its 56dp toolbar without reserving list space
         // or intercepting touches in that tail. Photo/home chrome has its own profile.
         val band = if (settingsPane) Modifier.matchParentSize().layout { measurable, bounds ->
-            val fade = measurable.measure(Constraints.fixed(bounds.maxWidth, bounds.maxHeight + 24.dp.roundToPx()))
+            val fade = measurable.measure(Constraints.fixed(bounds.maxWidth,
+                bounds.maxHeight + GlassTopAppBarDefaults.ProgressiveBlurOverhang.roundToPx()))
             layout(bounds.maxWidth, bounds.maxHeight) { fade.place(0, 0) }
         } else Modifier.fillMaxWidth().height(bandHeight)
+        // This is the leaf band used by GlassTopAppBar. Our foreground lives
+        // outside it so native glass, Flutter and collapsing titles stay sharp.
         if (glass) Box(band.testTag("header.gradient")
-            .headerBackdropFeather()
-            .progressiveTextureBlur(
-                backdrop = requireNotNull(backdrop), shape = RectangleShape, blurRadius = 32f,
-                gradient = ProgressiveBlur.Top.copy(startFraction = 0f, curve = 1f),
+            .headerBackdropFeather(bandAlpha)
+            .progressiveTextureBlurBand(
+                backdrop = requireNotNull(backdrop), shape = RectangleShape,
+                blurRadius = GlassTopAppBarDefaults.ProgressiveBlurRadius.value,
+                gradient = ProgressiveBlur.Top,
             ).then(if (settingsPane) Modifier.background(Brush.verticalGradient(
                 0f to background, .4f to background, .56f to background.copy(alpha = .94f),
                 .67f to background.copy(alpha = .82f), .82f to background.copy(alpha = .48f),
@@ -258,7 +308,8 @@ internal fun ChromeTopBar(settingsPane: Boolean = false, foldEditorBand: android
  * Native underlay cannot be recorded safely; zero replacement opacity converges
  * to its real visible pixels without fading any toolbar foreground.
  */
-internal fun Modifier.headerBackdropFeather(): Modifier = graphicsLayer {
+internal fun Modifier.headerBackdropFeather(bandAlpha: () -> Float = { 1f }): Modifier = graphicsLayer {
+    alpha = bandAlpha().coerceIn(0f, 1f)
     compositingStrategy = CompositingStrategy.Offscreen
 }.drawWithContent {
     drawContent()

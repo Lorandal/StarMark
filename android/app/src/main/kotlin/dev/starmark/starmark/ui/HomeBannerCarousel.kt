@@ -47,10 +47,7 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.*
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Add
-import top.yukonga.miuix.kmp.icon.extended.Edit
-import top.yukonga.miuix.kmp.icon.extended.Image
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 
@@ -254,7 +251,7 @@ internal fun HomeBannerPreview(path: String, modifier: Modifier) {
                 Image(image, "水印预览", Modifier.aspectRatio(ratio).clip(homePreviewShape), contentScale = ContentScale.Fit)
             } else Box(Modifier.sizeIn(maxWidth = 57.6.dp, maxHeight = 57.6.dp).aspectRatio(1f)
                 .clip(homePreviewShape).background(Color.White.copy(alpha = .4f)), contentAlignment = Alignment.Center) {
-                Icon(MiuixIcons.Image, "无水印", tint = Color(0xFF747474), modifier = Modifier.size(28.dp))
+                Icon(StarMarkIcons.Image, "无水印", tint = Color(0xFF747474), modifier = Modifier.size(28.dp))
             }
         }
     }
@@ -270,7 +267,7 @@ private fun HomeBannerActionVisual(index: Int, interaction: MutableInteractionSo
     CompositionLocalProvider(LocalStarMarkEffects provides effects.copy(systemGlassSupported = false)) {
         ChromeSurface(Modifier.fillMaxSize().stockPress(interaction, StockPressKind.Banner, enabled).testTag("home.actionVisual.$index"), cornerRadius = 28.dp, cornerKind = CornerKind.Circle, role = ChromeMaterialRole.HeaderButton) {
             Box(Modifier.fillMaxSize().then(if (effects.glass) Modifier.glassActionPaint(Color(0xFF3482FF), 28.dp, MiuixTheme.colorScheme.background.luminance() < .5f, enabled = enabled, shape = MiuixCornerShape.Circle, frosted = effects.mode == GlassMode.Frosted) else Modifier.background(Color(0xFF3482FF), MiuixCornerShape.Circle)), contentAlignment = Alignment.Center) {
-                Icon(when (index) { 0 -> MiuixIcons.Edit; 1 -> MiuixIcons.Add; else -> MiuixIcons.Image }, null,
+                Icon(when (index) { 0 -> StarMarkIcons.Edit; 1 -> StarMarkIcons.Add; else -> StarMarkIcons.Image }, null,
                     Modifier.fillMaxSize(24f / 56f), tint = Color.White)
             }
         }

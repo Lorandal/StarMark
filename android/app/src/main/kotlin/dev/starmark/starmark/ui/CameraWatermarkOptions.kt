@@ -23,8 +23,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -46,12 +44,12 @@ internal fun CameraWatermarkQuickControls(state: Map<*, *>, command: UiCommand, 
         Row(Modifier.fillMaxWidth().padding(horizontal = sidePadding), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CameraWatermarkOption(
-                "时间", "editor.showTime", MiuixIcons.Timer, options.flag("showTime", true),
+                "时间", "editor.showTime", StarMarkIcons.Timer, options.flag("showTime", true),
                 available = enabled && supportsTime && hasTime, editable = editable,
                 unavailableReason = if (!supportsTime) "此水印不支持时间开关" else if (!hasTime) "照片没有拍摄时间" else null, accent = accent, faceHeight = faceHeight,
             ) { command.patch("拍摄时间显示", "xiaomiOptions" to mapOf("showTime" to !options.flag("showTime", true))) }
             CameraWatermarkOption(
-                locationTitle, "editor.showLocation", MiuixIcons.Location, options.flag("showLocation", true),
+                locationTitle, "editor.showLocation", StarMarkIcons.Location, options.flag("showLocation", true),
                 available = enabled && supportsLocation && hasLocation, editable = editable,
                 unavailableReason = if (!supportsLocation) "此水印不支持位置开关" else locationReason, accent = accent, faceHeight = faceHeight,
             ) { command.patch("${locationTitle}显示", "xiaomiOptions" to mapOf("showLocation" to !options.flag("showLocation", true))) }

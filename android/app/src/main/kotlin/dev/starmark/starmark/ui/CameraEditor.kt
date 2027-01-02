@@ -6,11 +6,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -47,8 +47,6 @@ import androidx.compose.ui.unit.sp
 import androidx.window.layout.FoldingFeature
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.blur.*
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val EditorToolsSidePadding = 12.dp
@@ -64,9 +62,9 @@ internal fun rememberPhotoEditorTools(photoId: String): PhotoEditorTools {
 
 @Composable
 internal fun rememberPhotoToolEntries() = remember { listOf(
-    FloatingNavEntry("styles", "水印", MiuixIcons.Image),
-    FloatingNavEntry("content", "内容", MiuixIcons.Edit),
-    FloatingNavEntry("fonts", "字体", MiuixIcons.Rename, iconText = "Aa"),
+    FloatingNavEntry("styles", "水印", StarMarkIcons.Image),
+    FloatingNavEntry("content", "内容", StarMarkIcons.Edit),
+    FloatingNavEntry("fonts", "字体", StarMarkIcons.Rename, iconText = "Aa"),
     FloatingNavEntry("position", "位置", ReferenceIcons.Adjust),
 ) }
 
@@ -115,7 +113,7 @@ internal fun CameraEditorTopBar(state: Map<*, *>, command: UiCommand, sideHistor
         Column(Modifier.fillMaxWidth().absolutePadding(left = left, right = right, top = top)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 72.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(HistoryButtonSpacing)) {
-                CameraCircle("关闭编辑", "navigation.back", MiuixIcons.Close, ready, interactive) { command.send("navigate.back") }
+                CameraCircle("关闭编辑", "navigation.back", StarMarkIcons.Close, ready, interactive) { command.send("navigate.back") }
                 if (!sideHistory && !wrapHistory) CameraHistoryButtons(state, command)
                 if (template) Text(state.obj("template").text("title"), modifier = Modifier.weight(1f), maxLines = 1) else Spacer(Modifier.weight(1f))
                 PhotoEditorPrimaryAction(state, command, saveWidth, 17.sp)
@@ -188,13 +186,13 @@ internal fun PhotoEditorMoreMenu(state: Map<*, *>, command: UiCommand, openPanel
 
 internal fun photoMenuEntries(batch: Boolean) = buildList {
     add(MorphMenuEntry("export.options", "导出设置", ReferenceIcons.Adjust))
-    if (!batch) add(MorphMenuEntry("photo.privacy", "保存隐私副本", MiuixIcons.Image))
-    add(if (batch) MorphMenuEntry("batch.exportCurrent", "导出当前照片", MiuixIcons.Image)
-        else MorphMenuEntry("photo.import", "更换照片", MiuixIcons.Image))
-    add(MorphMenuEntry("history", "编辑历史", MiuixIcons.Undo))
-    add(MorphMenuEntry("saveStyle", "保存水印样式", MiuixIcons.Edit))
-    if (batch) add(MorphMenuEntry("batch.remove", "移除当前照片", MiuixIcons.Delete))
-    else add(MorphMenuEntry("draft.save", "保存草稿", MiuixIcons.Ok))
+    if (!batch) add(MorphMenuEntry("photo.privacy", "保存隐私副本", StarMarkIcons.Image))
+    add(if (batch) MorphMenuEntry("batch.exportCurrent", "导出当前照片", StarMarkIcons.Image)
+        else MorphMenuEntry("photo.import", "更换照片", StarMarkIcons.Image))
+    add(MorphMenuEntry("history", "编辑历史", StarMarkIcons.Undo))
+    add(MorphMenuEntry("saveStyle", "保存水印样式", StarMarkIcons.Edit))
+    if (batch) add(MorphMenuEntry("batch.remove", "移除当前照片", StarMarkIcons.Delete))
+    else add(MorphMenuEntry("draft.save", "保存草稿", StarMarkIcons.Ok))
 }
 
 @Composable
@@ -414,19 +412,12 @@ private fun InlineEditorTools(
 @Composable
 private fun CameraWatermarkControls(state: Map<*, *>, command: UiCommand, openPanel: (String) -> Unit, sideBySide: Boolean, modifier: Modifier) {
     val rows = styleRows(state)
-    val selected = rows.firstOrNull { it.flag("selected") }
-    val groups = rows.distinctBy { it.text("category") }
-    var category by rememberSaveable { mutableStateOf(selected?.text("category") ?: "leica") }
-    var observedSelectionCategory by rememberSaveable { mutableStateOf(selected?.text("category")) }
-    val categoryStates = rememberSaveableStateHolder()
-    LaunchedEffect(selected?.text("category")) {
-        val next = selected?.text("category")
-        if (next != observedSelectionCategory) {
-            if (next != null) category = next
-            observedSelectionCategory = next
-        }
-    }
     val enabled = state.obj("document").flag("enabled", true)
+    val selected = if (enabled) rows.firstOrNull { it.flag("selected") } else null
+    val selectedId = selected?.text("id")
+    val groups = remember(rows) { rows.groupBy { it.text("category", "custom") } }
+    val (category, browse, selection) = rememberWatermarkCategory(groups, selected)
+    val categoryStates = rememberSaveableStateHolder()
     val editable = state.editable()
     val accent = CameraWatermarkYellow
     val native = state.obj("native")
@@ -436,11 +427,13 @@ private fun CameraWatermarkControls(state: Map<*, *>, command: UiCommand, openPa
             CameraStyleOption(available = enabled && canChooseStyle, editable = editable) { openPanel("styleOptions") }
         }
         if (!state.obj("template").flag("active")) Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).height(44.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                groups.forEach { group ->
-                    val id = group.text("category")
+            val categories = groups.keys.toList()
+            val categoryScroll = rememberLazyListState()
+            categoryScroll.FollowWatermark(categories.indexOfFirst { it == category }, category?.let { "$it:$selection" })
+            LazyRow(Modifier.weight(1f).height(44.dp), state = categoryScroll, verticalAlignment = Alignment.CenterVertically) {
+                items(categories, key = { it }) { id ->
                     val labelColor = if (category == id) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    TextButton(group.text("categoryTitle", "自定义").removeSuffix("水印"), hapticClick(HapticFeedbackType.SegmentTick, feedbackEnabled = category != id) { category = id }, enabled = editable,
+                    TextButton(watermarkGroupTitle(id, groups.getValue(id).first()).removeSuffix("水印"), hapticClick(HapticFeedbackType.SegmentTick, feedbackEnabled = category != id) { browse(id) }, enabled = editable,
                         modifier = Modifier.height(44.dp).testTag("editor.category.$id").semantics { this.selected = category == id },
                         minHeight = 44.dp, insideMargin = PaddingValues(horizontal = 12.dp),
                         textStyle = MiuixTheme.textStyles.main.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
@@ -452,24 +445,28 @@ private fun CameraWatermarkControls(state: Map<*, *>, command: UiCommand, openPa
                 { command.send("navigate", "page" to "watermarks", "returnPage" to "editor") },
                 enabled = editable, modifier = Modifier.size(48.dp).testTag("editor.openWatermarks").semantics { if (!editable) disabled() },
             ) {
-                Icon(MiuixIcons.ChevronForward, "全部水印", Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurface)
+                Icon(StarMarkIcons.Forward, "全部水印", Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurface)
             }
         }
         if (!state.obj("template").flag("active")) Row(Modifier.fillMaxWidth().height(88.dp).padding(start = 12.dp).testTag("editor.watermarkStrip"), verticalAlignment = Alignment.CenterVertically) {
             CameraNoWatermark(!enabled, editable, accent) { command.patch("关闭照片水印", "enabled" to false) }
             Spacer(Modifier.width(EditorStripDefaults.Gap))
-            categoryStates.SaveableStateProvider(category) {
-            // Center the 64dp tiles in the available row. At the intended 88dp row
-            // this supplies 12dp above and below; on shorter rows only that air shrinks.
-            LazyRow(Modifier.weight(1f).fillMaxHeight(), contentPadding = PaddingValues(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(EditorStripDefaults.Gap), verticalAlignment = Alignment.CenterVertically) {
-                items(rows.filter { it.text("category") == category }, key = { it.text("id") }) { row ->
-                    WatermarkTile(row, enabled && row.flag("selected"), 80.dp, accent, editable, height = EditorStripDefaults.FrameHeight) {
-                        if (row.flag("selected") && enabled) {
-                            openPanel("styleOptions")
-                        } else command.send("style.apply", "id" to row.text("id"))
+            if (category != null) categoryStates.SaveableStateProvider(category) {
+                val group = groups.getValue(category)
+                val strip = rememberLazyListState()
+                strip.FollowWatermark(group.indexOfFirst { it.text("id") == selectedId }, selection)
+                // Center the 64dp tiles in the available row. At the intended 88dp row
+                // this supplies 12dp above and below; on shorter rows only that air shrinks.
+                LazyRow(Modifier.weight(1f).fillMaxHeight(), state = strip, contentPadding = PaddingValues(end = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(EditorStripDefaults.Gap), verticalAlignment = Alignment.CenterVertically) {
+                    items(group, key = { it.text("id") }) { row ->
+                        WatermarkTile(row, enabled && row.flag("selected"), 80.dp, accent, editable, height = EditorStripDefaults.FrameHeight) {
+                            if (row.flag("selected") && enabled) {
+                                openPanel("styleOptions")
+                            } else command.send("style.apply", "id" to row.text("id"))
+                        }
                     }
                 }
-            }
             }
         }
 

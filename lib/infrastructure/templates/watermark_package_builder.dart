@@ -65,11 +65,17 @@ class WatermarkPackageBuilder {
     for (final font in bundledFonts.where(
       (f) => f.selectable || f.id == document.font.id || f.id == 'redmi-sans',
     )) {
-      await bundled(font.id, font.asset, 'fonts');
-      if (font.license != null) {
-        files[font.license!] = (await assets.load(
-          font.license!,
-        )).buffer.asUint8List();
+      var bundledFace = font;
+      if (font.id == 'mi-sans') {
+        final fonts = bindings['fonts'] as Map;
+        if (files.containsKey(fonts[font.id])) continue;
+        // Portable templates require a CJK face even on a recipient without
+        // MiSans. Bind an open face and its license, never a private OS font.
+        bundledFace = bundledFontSpec('source-han');
+      }
+      await bundled(font.id, bundledFace.asset, 'fonts');
+      if (bundledFace.license case final String license) {
+        files[license] = (await assets.load(license)).buffer.asUint8List();
       }
     }
     if (document.font.source == 'imported' &&
@@ -121,6 +127,10 @@ class WatermarkPackageBuilder {
     if (renderedPreview != null) {
       preview = '$previewStem.png';
       files[preview] = renderedPreview;
+    } else if (style.factory && files.containsKey('preview.webp')) {
+      // A downloaded factory preview is already a verified resource. Never
+      // substitute the sample or read an unverified path from restored JSON.
+      files[preview] = files['preview.webp']!;
     } else if (style.image.startsWith('assets/')) {
       final extension = migrateBundledSample(
         style.image,

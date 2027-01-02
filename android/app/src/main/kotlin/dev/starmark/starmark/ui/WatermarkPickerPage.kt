@@ -97,13 +97,24 @@ internal fun WatermarkPickerPage(state: Map<*, *>, command: UiCommand, chromeIns
     }
     val bottom = if (unified) 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 24.dp
     val groups = remember(rows, state.obj("settings"), selecting) { watermarkGroups(rows, state.obj("settings"), !selecting) }
+    val selectedRow = if (selecting || !enabled) null else rows.firstOrNull(::selected)
+    val (active, browse, request) = rememberWatermarkCategory(groups, selectedRow)
+    val selection = request?.let { "${state.obj("photo").text("id")}:$it" }
+    val list = rememberLazyListState()
+    // A picker opened from the editor follows the document. A standalone library
+    // opened from Home keeps its switch, Favorites and Recent at the top.
+    val followDocument = !standalone || unified || state.text("returnPage") == "editor"
+    if (followDocument) {
+        val index = if (active == null) -1 else groups.keys.indexOf(active) + if (standalone) 1 else 0
+        list.FollowWatermark(index, selection)
+    }
     val rowPadding = if (standalone) PaddingValues(0.dp)
         else PaddingValues.Absolute(left = 18.dp, right = maxOf(18.dp, galleryRightInset))
     val rowModifier = if (standalone) Modifier.padding(horizontal = EditorSettingsDefaults.PageInset) else Modifier
     val titleStyle = if (standalone) MiuixTheme.textStyles.body1.copy(
         fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium
     ) else MiuixTheme.textStyles.subtitle
-    LazyColumn(Modifier.fillMaxSize().testTag("screen.watermarks"),
+    LazyColumn(Modifier.fillMaxSize().testTag("screen.watermarks"), state = list,
         contentPadding = PaddingValues(top = if (standalone) 4.dp else 12.dp, bottom = bottom).withChromeInsets(chromeInsets),
         verticalArrangement = Arrangement.spacedBy(if (standalone) 38.dp else 28.dp)) {
         if (standalone) item(key = "enabled") {
@@ -121,8 +132,9 @@ internal fun WatermarkPickerPage(state: Map<*, *>, command: UiCommand, chromeIns
         if (unified && !enabled) return@LazyColumn
         groups.forEach { (category, group) ->
             item(key = "group.$category") {
-                val initialIndex = if (standalone && enabled && !selecting) group.indexOfFirst(::selected).coerceAtLeast(0) else 0
-                val scrollState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
+                val target = if (selectedRow == null) -1 else group.indexOfFirst(::selected)
+                val scrollState = rememberLazyListState(initialFirstVisibleItemIndex = target.coerceAtLeast(0))
+                scrollState.FollowWatermark(target, selection)
                 Column(verticalArrangement = Arrangement.spacedBy(if (standalone) 8.dp else 12.dp)) {
                     Text(watermarkGroupTitle(category, group.first()), style = titleStyle,
                         modifier = Modifier.padding(horizontal = 28.dp).semantics { heading() })
@@ -140,6 +152,7 @@ internal fun WatermarkPickerPage(state: Map<*, *>, command: UiCommand, chromeIns
                                     library = true, selecting = selecting, editOnReselect = !unified,
                                     tileId = if (category == row.text("category", "custom")) row.text("id") else "$category.${row.text("id")}",
                                     onLongClick = if (standalone && !unified) ({ command.send("watermark.selection.begin", "id" to row.text("id")) }) else null) {
+                                    if (!selecting && !row.flag("preserve")) browse(category)
                                     if (selecting) command.send("watermark.selection.toggle", "id" to row.text("id"))
                                     else if (row.flag("preserve")) command.send("style.describe", "id" to row.text("id"))
                                     else if (unified) command.send("style.apply", "id" to row.text("id"))

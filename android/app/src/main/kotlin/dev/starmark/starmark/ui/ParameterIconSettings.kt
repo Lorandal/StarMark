@@ -34,8 +34,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Add
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -142,7 +140,7 @@ internal fun ParameterIconChoiceCard(
                                     if (LocalStarMarkEffects.current.glass)
                                         Modifier.glassActionPaint(primary.copy(alpha = .22f), 24.dp, MiuixTheme.colorScheme.background.luminance() < .5f, enabled = enabled, shape = MiuixCornerShape.Circle, frosted = LocalStarMarkEffects.current.mode == GlassMode.Frosted)
                                     else Modifier.clip(CircleShape).background(primary.copy(alpha = .22f))), contentAlignment = Alignment.Center) {
-                                    Icon(MiuixIcons.Add, null, Modifier.size(26.dp), tint = primary)
+                                    Icon(StarMarkIcons.Add, null, Modifier.size(26.dp), tint = primary)
                                 }
                             }
                         }

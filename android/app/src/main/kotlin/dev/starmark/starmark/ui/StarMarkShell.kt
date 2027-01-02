@@ -26,7 +26,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
@@ -45,8 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.blur.*
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.*
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -76,7 +75,9 @@ fun StarMarkShell(
         ChromeOverlayHost {
             StartupReveal(state.flag("ready") && LocalUiFontReady.current, state.text("message")) {
                 ShellContent(shellState, onCommand, onCanvasBounds, onCanvasMotion, onCanvasClip, onEditorViewport)
-                AppUpdateDialog(state.obj("appUpdate"), state.flag("ready") && !state.flag("busy"), onCommand)
+                ResourceDownloadPrompt(state, onCommand)
+                AppUpdateDialog(state.obj("appUpdate"), state.flag("ready") && !state.flag("busy") &&
+                    !state.obj("resources").flag("visible"), onCommand)
                 PhotoExportProgress(state.obj("export"))
                 PhotoExportDialog(state.obj("exportDialog"), onCommand)
                 PrivacyCopyDialog(state.flag("privacyPrompt"), state.flag("privacyCustomScene"), onCommand)
@@ -94,7 +95,7 @@ fun StarMarkShell(
 }
 
 private val destinations = listOf(
-    FloatingNavEntry("home", "主页", MiuixIcons.Home),
+    FloatingNavEntry("home", "主页", StarMarkIcons.Home),
     FloatingNavEntry("settings", "设置", ReferenceIcons.SettingsFilled),
 )
 
@@ -166,12 +167,9 @@ private fun ShellContent(state: Map<*, *>, command: UiCommand, onCanvasBounds: (
         ReferencePageTransition(page, onCanvasMotion, trailingTabs = sideNavigation, primaryTabLayout = { tab, capsuleModifier, panes ->
             val actions = tab == "home" && selectingDrafts
             val rail = trailingMetrics?.takeUnless { actions }
-            val rootBackdrop = rememberLayerBackdrop(onDraw = {
-                val contentScope = this
-                if (rail != null) {
-                    clipRect(left = (size.width - (safeRight + rail.clearance + 52.dp).toPx()).coerceAtLeast(0f)) { contentScope.drawContent() }
-                } else clipRect(top = (size.height - (navigationHeight + 52.dp).toPx()).coerceAtLeast(0f)) { contentScope.drawContent() }
-            })
+            // RC08 bounds each sample to its consumer, including the moving rail.
+            // Keep the navigation outside the captured subtree.
+            val rootBackdrop = rememberLayerBackdrop()
             Box(Modifier.fillMaxSize()) {
                 // Only the primary panes feed this glass, including the exposed strip during a push or pop.
                 Box(Modifier.fillMaxSize().then(if (rootBackdropNeeded) Modifier.layerBackdrop(rootBackdrop) else Modifier)) { panes() }
@@ -219,7 +217,7 @@ private fun ShellContent(state: Map<*, *>, command: UiCommand, onCanvasBounds: (
                 "settings" -> "设置"
                 "experiments" -> "实验性功能"
                 "components" -> "Miuix 组件"
-                "licenses" -> "开放源代码许可"
+                "licenses" -> "软件许可"
                 else -> "StarMark"
             }
             val templatePreviewBounds = remember { mutableStateOf<Rect?>(null) }
@@ -227,12 +225,12 @@ private fun ShellContent(state: Map<*, *>, command: UiCommand, onCanvasBounds: (
             // Keep the drawer's motion when a compact editor selects the next photo and auto-closes.
             val trayReveal = if (shown == "editor" && editorBatch.flag("active")) rememberBatchTrayReveal(editorBatch.flag("expanded")) else null
             // The template header's feather extends into the fixed Flutter preview pane.
+            val solidEditorSource = shown == "editor" && effects.systemGlass
             val chromeBackdrop = if (shown == "templateEditor") {
                 rememberTemplateHeaderBackdrop(routeBackdropNeeded && current, templatePreviewBounds, colors.background)
-            } else rememberLayerBackdrop(onDraw = {
-                if (shown == "editor" && effects.systemGlass) drawRect(colors.background)
-                else drawContent()
-            })
+            } else if (solidEditorSource) {
+                rememberLayerBackdrop(onDrawUnderlay = { drawRect(colors.background) })
+            } else rememberLayerBackdrop()
             CompositionLocalProvider(LocalChromeBackdrop provides chromeBackdrop,
                 LocalRootNavigationRail provides null) {
                 val tools = if (shown == "editor") rememberPhotoEditorTools(state.obj("photo").text("id")) else null
@@ -251,7 +249,9 @@ private fun ShellContent(state: Map<*, *>, command: UiCommand, onCanvasBounds: (
                     containerColor = Color.Transparent,
                     topBar = {
                         Box(Modifier.graphicsLayer { translationY = -12.dp.toPx() * (1f - startup) }) {
-                        ChromeTopBar(settingsPane = shown == "templateEditor", home = shown == "home") {
+                        val ramp = GlassTopAppBarDefaults.collapseRamp(if (trackHeaderScroll) scrollBehavior else null)
+                        ChromeTopBar(settingsPane = shown == "templateEditor", home = shown == "home",
+                            bandAlpha = { ramp.value }) {
                             Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                                 .wrapContentWidth().widthIn(max = readingWidth)) {
                             when (shown) {
@@ -306,8 +306,11 @@ private fun ShellContent(state: Map<*, *>, command: UiCommand, onCanvasBounds: (
                         }
                         else -> Modifier.background(colors.background)
                     }
-                    Box(Modifier.fillMaxSize().then(if (routeBackdropNeeded) Modifier.layerBackdrop(chromeBackdrop) else Modifier).then(pageBackground),
+                    val captureBody = routeBackdropNeeded && !solidEditorSource
+                    Box(Modifier.fillMaxSize().then(if (captureBody) Modifier.layerBackdrop(chromeBackdrop) else Modifier).then(pageBackground),
                         contentAlignment = Alignment.TopCenter) {
+                        // Record a background-only sibling. Never sample the controls or Flutter opening.
+                        if (routeBackdropNeeded && solidEditorSource) Box(Modifier.matchParentSize().layerBackdrop(chromeBackdrop))
                         Box(Modifier.widthIn(max = readingWidth).fillMaxSize().then(if (shown == "editor") Modifier.padding(editorInsets).consumeWindowInsets(editorInsets) else Modifier)) {
                             when (shown) {
                                 "templateEditor" -> key(state.obj("photo").text("id")) {

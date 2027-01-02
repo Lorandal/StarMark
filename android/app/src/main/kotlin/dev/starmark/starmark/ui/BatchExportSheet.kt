@@ -43,11 +43,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
-import top.yukonga.miuix.kmp.icon.extended.Close
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -93,10 +89,11 @@ internal fun BatchExportSheet(state: Map<*, *>, command: UiCommand) {
     // Keep a new callback identity when the panel changes depth. A local
     // function reference can compare equal even with an older captured mode.
     ChromeBottomSheet(show = visible, title = title, modifier = Modifier.testTag("screen.batch"),
+        neutralBody = true,
         onDismissRequest = { dismiss() }, onDismissFinished = { retained = emptyMap<Any, Any>() },
         startAction = {
             IconButton(hapticClick { dismiss() }, modifier = Modifier.size(Touch).testTag("batch.export.close")) {
-                Icon(MiuixIcons.Close, if (preview) "关闭预览" else "关闭导出面板", Modifier.size(22.dp))
+                Icon(StarMarkIcons.Close, if (preview) "关闭预览" else "关闭导出面板", Modifier.size(22.dp))
             }
         },
         endAction = {
@@ -128,9 +125,9 @@ internal fun BatchExportSheet(state: Map<*, *>, command: UiCommand) {
                             BatchPreview(snapshot, selected, unified, command)
                         } else {
                             val mode = if (unified) 1 else 0
-                            TabRow(listOf("各自水印", "统一水印"), mode, hapticSelection(mode) {
-                                if (enabled && it != mode) command.send("batch.mode", "mode" to if (it == 0) "each" else "unified")
-                            }, Modifier.testTag("batch.mode"), colors = glassTabColors())
+                            EditorSegmentedTabs(listOf("各自水印", "统一水印"), mode, {
+                                command.send("batch.mode", "mode" to if (it == 0) "each" else "unified")
+                            }, Modifier.testTag("batch.mode"), enabled)
                             if (unified) {
                                 val style = styleRows(snapshot).firstOrNull { it.text("id") == batch.text("unifiedId") }
                                 EditorSettingsCard {
@@ -288,7 +285,7 @@ private fun BatchPreview(snapshot: Map<*, *>, selected: List<Map<*, *>>, unified
                 if (photo != null) command.send("batch.preview", "id" to photo.text("id"))
             }, enabled = active, modifier = Modifier.size(Touch)
                 .sheetAction(if (previous) "batch.preview.previous" else "batch.preview.next", active)) {
-                Icon(MiuixIcons.ChevronForward, if (previous) "上一张照片" else "下一张照片",
+                Icon(StarMarkIcons.ChevronRight, if (previous) "上一张照片" else "下一张照片",
                     Modifier.size(22.dp).rotate(if (previous != rtl) 180f else 0f),
                     tint = if (active) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.disabledOnSurface)
             }

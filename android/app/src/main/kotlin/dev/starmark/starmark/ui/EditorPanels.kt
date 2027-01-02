@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.*
@@ -518,7 +519,8 @@ private fun BorderPanel(state: Map<*, *>, command: UiCommand, close: () -> Unit)
     val backgroundLabels = listOf("纯白", "纯黑", "暗色模糊", "亮色模糊") + if (glassEnabled) listOf("黑透玻璃", "白透玻璃") else emptyList()
     val enabled = state.editable()
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        TabRow(listOf("直接叠加", "外围扩边"), if (mode == "frame") 1 else 0, hapticSelection(if (mode == "frame") 1 else 0) { mode = if (it == 1) "frame" else "overlay" }, Modifier.testTag("border.mode"), colors = glassTabColors())
+        EditorSegmentedTabs(listOf("直接叠加", "外围扩边"), if (mode == "frame") 1 else 0,
+            { mode = if (it == 1) "frame" else "overlay" }, Modifier.testTag("border.mode"), enabled)
         if (mode == "frame") {
             EditorSettingsCard {
                 BorderSlider("上边框", "top", top, { top = it }, enabled)
@@ -671,18 +673,36 @@ private fun ColorPanel(state: Map<*, *>, command: UiCommand, close: () -> Unit) 
     val native = state.obj("native").flag("enabled")
     val options = doc.obj("xiaomiOptions")
     val initial = if (native) options.longNumber("textColor", doc.longNumber("textColor", 0xffffffffL)) else doc.longNumber("textColor", 0xffffffffL)
-    var color by remember(initial) { mutableStateOf(Color(initial.toInt())) }
+    val photoId = state.obj("photo").text("id")
+    val enabled = state.editable()
+    // Do not publish drafts to the document until Apply. Leaving this panel
+    // discards edits, including an incomplete or invalid pasted value.
+    var color by remember(photoId, initial) { mutableStateOf(Color(initial.toInt())) }
+    var hex by remember(photoId, initial) { mutableStateOf<TextFieldValue?>(null) }
+    fun pick(next: Color) {
+        hex = null
+        color = next
+    }
+    val valid = hex?.let { parseColorHex(it.text, color.toArgb()) != null } ?: true
     var tab by rememberSaveable { mutableIntStateOf(0) }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        TabRow(listOf("调色板", "精细选择"), tab, hapticSelection(tab) { tab = it }, Modifier.testTag("color.mode"), colors = glassTabColors())
-        if (tab == 0) ColorPalette(color, hapticSelection(color) { color = it }, Modifier.fillMaxWidth().testTag("color.palette"))
-        else ColorPicker(color, { color = it }, Modifier.fillMaxWidth().testTag("color.picker"))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton("白色", hapticClick(HapticFeedbackType.SegmentTick, color != Color.White) { color = Color.White }, Modifier.weight(1f).testTag("color.white"))
-            TextButton("深黑", hapticClick(HapticFeedbackType.SegmentTick, color != Color(0xff181818)) { color = Color(0xff181818) }, Modifier.weight(1f).testTag("color.black"))
+        EditorSegmentedTabs(listOf("调色板", "精细选择"), tab, { tab = it }, Modifier.testTag("color.mode"), enabled)
+        if (tab == 0) ColorPalette(color, hapticSelection(color) {
+            // The palette's alpha slider returns the nearest swatch's RGB.
+            // Preserve an exact custom colour when changing opacity alone.
+            pick(if (it.alpha != color.alpha) color.copy(alpha = it.alpha) else it)
+        }, Modifier.fillMaxWidth().testTag("color.palette"), showPreview = false)
+        else ColorPicker(color, ::pick, Modifier.fillMaxWidth().testTag("color.picker"), showPreview = false)
+        // The editable swatch is also the preview for both pickers.
+        ColorHexField(hex ?: TextFieldValue(formatColorHex(color.toArgb())), color, enabled, valid) { draft ->
+            if (draft.text != hex?.text) parseColorHex(draft.text, color.toArgb())?.let { color = Color(it) }
+            hex = draft
         }
-        SupportingText("#%08X".format(color.toArgb()))
-        MainButton("应用文字颜色", "color.apply", state.editable()) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton("白色", hapticClick(HapticFeedbackType.SegmentTick, color != Color.White) { pick(Color.White) }, Modifier.weight(1f).testTag("color.white"), enabled = enabled)
+            TextButton("深黑", hapticClick(HapticFeedbackType.SegmentTick, color != Color(0xff181818)) { pick(Color(0xff181818)) }, Modifier.weight(1f).testTag("color.black"), enabled = enabled)
+        }
+        MainButton("应用文字颜色", "color.apply", enabled && valid) {
             val argb = color.toArgb().toLong() and 0xffffffffL
             if (native) command.patch("文字颜色", "xiaomiOptions" to mapOf("textColor" to argb)) else command.patch("文字颜色", "textColor" to argb)
             close()

@@ -42,6 +42,20 @@ class PhotoAsset {
       exposure: 1 / 60,
     ),
   );
+
+  // Only the detached template editor and its share thumbnail use this EXIF.
+  // Never substitute these fields for missing metadata on an imported photo.
+  static final templatePreview = PhotoAsset.fromJson({
+    ...demo.toJson(),
+    'id': 'template-preview',
+    'metadata': {
+      ...demo.metadata.toJson(),
+      'dateTime': '2025:05:20 13:14:00',
+      'latitude': 31.282222,
+      'longitude': 121.558333,
+    },
+  });
+
   factory PhotoAsset.fromJson(Map<String, dynamic> j) => PhotoAsset(
     id: j['id'] as String,
     path: j['sample'] == true

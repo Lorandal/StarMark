@@ -21,6 +21,7 @@ import '../../protocol/staruw/contract.dart';
 import '../templates/export.dart';
 import '../../protocol/staruw/package_validation.dart';
 import 'editor_media.dart';
+import 'mi_sans.dart';
 import 'package_decoder.dart';
 
 /// Owner of decoded assets for a single edit session. Preview and export borrow
@@ -34,19 +35,51 @@ final class EditorResources {
   List<Map<String, dynamic>> modelCatalog = [];
   List<StylePreset> presets = [];
   WatermarkRepository get watermarkRepository =>
-      WatermarkRepository(directory!);
+      WatermarkRepository(directory!, factoryCatalog: factoryCatalog);
   final Map<String, Future<vg.PictureInfo?>> _pictureJobs = {};
   final Map<String, vg.PictureInfo> _models = {};
   final Map<String, String> _fontFamilies = {};
   final Map<String, double> _fontCapHeights = {};
   final Map<String, Future<PackageResources>> _packageJobs = {};
   final Map<String, PackageResources> _packages = {};
+  // A rendered frame may still borrow the old images while an updated pack
+  // is being prepared. Keep those alive for the current editing session.
+  final List<PackageResources> _superseded = [];
+  int _catalogRequest = 0;
   final Map<String, PackageResources> _staruwVariants = {};
   FactoryWatermarkCatalog? factoryCatalog;
   ModelLockupAssets? markAssets;
 
   Map<String, double> get fontCapHeights => _fontCapHeights;
   PackageResources? packageFor(String id) => _packages[id];
+
+  Future<List<StylePreset>> reloadFactoryCatalog() async {
+    final request = ++_catalogRequest;
+    final catalog = await FactoryWatermarkCatalog.load(base: directory);
+    final styles = await catalog.loadStyles();
+    if (_disposed || request != _catalogRequest) return presets;
+    final previous = factoryCatalog;
+    for (final id in _packageJobs.keys.toList()) {
+      if (!FactoryWatermarkCatalog.isFactoryId(id) ||
+          previous?.sameResources(id, catalog) == true) {
+        continue;
+      }
+      _packageJobs.remove(id);
+      final old = _packages.remove(id);
+      if (old != null) _superseded.add(old);
+    }
+    factoryCatalog = catalog;
+    presets = styles;
+    return presets;
+  }
+
+  Future<FactoryWatermarkCatalog> _catalog() async {
+    if (factoryCatalog == null) {
+      final loaded = await FactoryWatermarkCatalog.load(base: directory);
+      factoryCatalog ??= loaded;
+    }
+    return factoryCatalog!;
+  }
 
   void inherit(EditorResources source) {
     factoryCatalog = source.factoryCatalog;
@@ -70,10 +103,7 @@ final class EditorResources {
     if (!FactoryWatermarkCatalog.isFactoryId(id)) {
       return watermarkRepository.resource(id, path).readAsBytes();
     }
-    final files =
-        await (factoryCatalog ??= await FactoryWatermarkCatalog.load()).files(
-          id,
-        );
+    final files = await (await _catalog()).files(id);
     return files[path] ?? (throw const FormatException('包内字库无法读取'));
   }
 
@@ -129,14 +159,18 @@ final class EditorResources {
     }
     if (ref.source == 'bundled') {
       final spec = bundledFontSpec(ref.id);
-      for (final item in [spec, bundledFontSpec('mi-sans')]) {
-        if (!_fontCapHeights.containsKey(item.family)) {
-          final data = await rootBundle.load(item.asset);
-          final cap = fontCapHeight(
-            data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-          );
-          if (cap != null) _fontCapHeights[item.family] = cap;
-        }
+      if (miSansCapHeight case final double cap) {
+        _fontCapHeights[miSansFamily] = cap;
+      } else {
+        _fontCapHeights.remove(miSansFamily);
+      }
+      if (spec.id == 'mi-sans') return miSansFamily;
+      if (!_fontCapHeights.containsKey(spec.family)) {
+        final data = await rootBundle.load(spec.asset);
+        final cap = fontCapHeight(
+          data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+        );
+        if (cap != null) _fontCapHeights[spec.family] = cap;
       }
       return spec.family;
     }
@@ -329,10 +363,11 @@ final class EditorResources {
   }
 
   Future<PackageResources> _readPackage(String id) async {
-    final files = FactoryWatermarkCatalog.isFactoryId(id)
-        ? await (factoryCatalog ??= await FactoryWatermarkCatalog.load()).files(
-            id,
-          )
+    final catalog = FactoryWatermarkCatalog.isFactoryId(id)
+        ? await _catalog()
+        : null;
+    final files = catalog != null
+        ? await catalog.files(id)
         : await watermarkRepository.files(id);
 
     if (_disposed) throw StateError('编辑器已关闭');
@@ -343,6 +378,12 @@ final class EditorResources {
     if (_disposed) {
       decoded.dispose();
       throw StateError('编辑器已关闭');
+    }
+    if (catalog != null &&
+        !identical(catalog, factoryCatalog) &&
+        !catalog.sameResources(id, factoryCatalog!)) {
+      decoded.dispose();
+      return loadPackage(id);
     }
     _packages[id] = decoded;
     return decoded;
@@ -423,6 +464,10 @@ final class EditorResources {
     for (final package in _packages.values) {
       package.dispose();
     }
+    for (final package in _superseded) {
+      package.dispose();
+    }
+    _superseded.clear();
     markAssets?.dispose();
     for (final art in regionArtwork.values) {
       art.dispose();

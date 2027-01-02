@@ -1,6 +1,5 @@
 package dev.starmark.starmark.ui
 
-import android.graphics.Typeface
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
@@ -9,10 +8,11 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
+import dev.starmark.starmark.storage.StarFontStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -40,6 +41,7 @@ internal data class StarMarkEffects(
 ) {
     val glass: Boolean get() = mode != GlassMode.Off
     val systemGlass: Boolean get() = mode == GlassMode.SystemGlass && systemGlassSupported
+    val miuixGlass: Boolean get() = mode == GlassMode.Miuix
 }
 internal val LocalStarMarkEffects = staticCompositionLocalOf { StarMarkEffects() }
 internal val LocalUiFontReady = staticCompositionLocalOf { true }
@@ -63,10 +65,6 @@ internal fun ComposeView.setStarMarkContent(lifecycle: Lifecycle, content: @Comp
     setContent { CompositionLocalProvider(LocalStarMarkMotionDurationScale provides motionScale, content = content) }
 }
 
-private object UiTypeface {
-    @Volatile var family: FontFamily? = null
-}
-
 /** UI typography is independent of the photograph's selected watermark font. */
 @Composable
 internal fun StarMarkTheme(settings: Map<*, *>, content: @Composable () -> Unit) {
@@ -88,17 +86,14 @@ internal fun StarMarkTheme(settings: Map<*, *>, content: @Composable () -> Unit)
             .forEach { uri -> runCatching { resolver.registerContentObserver(uri, false, observer) } }
         onDispose { runCatching { resolver.unregisterContentObserver(observer) } }
     }
-    val assets = context.applicationContext.assets
-    val bundledFamily by produceState(UiTypeface.family, assets) {
-        if (value == null) value = withContext(Dispatchers.IO) {
-            synchronized(UiTypeface) {
-                UiTypeface.family ?: runCatching {
-                    FontFamily(Typeface.createFromAsset(assets, "flutter_assets/assets/fonts/MiSansVF.ttf"))
-                }.getOrDefault(FontFamily.SansSerif).also { UiTypeface.family = it }
-            }
-        }
+    val app = context.applicationContext
+    val uiFont by StarFontStore.current.collectAsState()
+    LaunchedEffect(app) {
+        withContext(Dispatchers.IO) { StarFontStore.refresh(app.filesDir) }
     }
-    val family = bundledFamily ?: FontFamily.SansSerif
+    val family = remember(uiFont) {
+        uiFont?.takeUnless { it.systemMiSans }?.downloaded?.let { FontFamily(it) } ?: FontFamily.Default
+    }
     val textStyles = remember(family) {
         val defaults = defaultTextStyles()
         defaults.copy(
@@ -135,7 +130,7 @@ internal fun StarMarkTheme(settings: Map<*, *>, content: @Composable () -> Unit)
     val motionScale = LocalStarMarkMotionDurationScale.current
     SideEffect { motionScale?.update(durationScale, reduceMotion) }
     CompositionLocalProvider(
-        LocalUiFontReady provides (bundledFamily != null),
+        LocalUiFontReady provides (uiFont != null),
         LocalStarMarkEffects provides StarMarkEffects(mode, systemGlassSupported, durationScale == 0f || reduceMotion, durationScale),
         LocalHapticFeedback provides rememberStarMarkHapticFeedback(),
     ) {

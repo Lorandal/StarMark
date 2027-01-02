@@ -1,46 +1,62 @@
-// API-compatible adaptation of compose-miuix-ui 0.9.4.
+// API-compatible adaptation of compose-miuix-ui 0.9.5-rc08.
 // Copyright 2026 compose-miuix-ui contributors. SPDX-License-Identifier: Apache-2.0
 package top.yukonga.miuix.kmp.squircle
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.unit.Dp
-import dev.starmark.starmark.geometry.G2CornerProfile
 
 @Composable
+@ReadOnlyComposable
 fun Modifier.squircleBorder(
     width: Dp,
     color: Color,
     cornerRadius: Dp,
     extension: Float = SquircleDefaults.Extension,
-): Modifier = squircleBorder({ width }, { color }, cornerRadius, extension)
+): Modifier = fixedBorder(width, color, cornerRadius, extension, isSquircleEnabled())
 
 @Composable
+@ReadOnlyComposable
 fun Modifier.squircleBorder(
     width: () -> Dp,
     color: () -> Color,
     cornerRadius: Dp,
     extension: Float = SquircleDefaults.Extension,
+): Modifier = cachedBorder(width, color, cornerRadius, extension, isSquircleEnabled())
+
+private fun Modifier.fixedBorder(width: Dp, color: Color, cornerRadius: Dp, extension: Float, enabled: Boolean): Modifier {
+    if (!(width.value > 0f) || !width.value.isFinite() || !color.isSpecified || color.alpha <= 0f) return this
+    return cachedBorder({ width }, { color }, cornerRadius, extension, enabled)
+}
+
+private fun Modifier.cachedBorder(
+    width: () -> Dp,
+    color: () -> Color,
+    cornerRadius: Dp,
+    extension: Float,
+    enabled: Boolean,
 ): Modifier {
-    val enabled = isSquircleEnabled()
     return drawWithCache {
         val path = Path().apply {
-            if (!enabled || size.width == size.height && cornerRadius.toPx() >= size.width / 2f) {
-                addSquircleRect(size.width, size.height, cornerRadius.toPx(), extension, enabled)
-            } else {
-                val r = cornerRadius.toPx()
-                addG2Corners(size.width, size.height, r, r, r, r, extension, G2CornerProfile.MiuixSurface)
-            }
+            addSquircleRect(size.width, size.height, sanitizeSquircleCornerDp(cornerRadius).toPx(), extension, enabled)
         }
+        // Keep the path for the current size when only the animated paint changes.
+        var stroke = Stroke()
         onDrawWithContent {
             drawContent()
             val px = width().toPx()
-            if (px > 0f) clipPath(path) { drawPath(path, color(), style = Stroke(px * 2f)) }
+            if (!px.isFinite() || px <= 0f) return@onDrawWithContent
+            val ink = color()
+            if (!ink.isSpecified || ink.alpha <= 0f) return@onDrawWithContent
+            if (stroke.width != px * 2f) stroke = Stroke(px * 2f)
+            clipPath(path) { drawPath(path, ink, style = stroke) }
         }
     }
 }

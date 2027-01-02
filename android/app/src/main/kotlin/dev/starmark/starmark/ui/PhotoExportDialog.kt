@@ -7,6 +7,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.maxLength
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -34,6 +38,7 @@ import kotlinx.coroutines.flow.conflate
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.preference.TextFieldPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -179,13 +184,13 @@ private fun ExportPresets(data: Map<*, *>, quality: Int?, size: Int?, enabled: B
     val names = presets.map { it.text("name") }
     val selected = presets.indexOfFirst { it.integer("quality") == quality && it.integer("size") == size }
     var edit by rememberSaveable { mutableStateOf(false) }
-    var name by rememberSaveable { mutableStateOf("") }
+    val nameField = rememberTextFieldState()
     val id = data.integer("id")
     ChromeDropdownPreference(names + (if (presets.isEmpty()) "保存为预设…" else "管理预设…"), selected, "导出预设",
         enabled = enabled, modifier = Modifier.testTag("export.presets")) { index ->
         val preset = presets.getOrNull(index)
         if (preset == null) {
-            name = names.getOrNull(selected).orEmpty()
+            nameField.setTextAndPlaceCursorAtEnd(names.getOrNull(selected).orEmpty())
             edit = true
         } else {
             select(preset.integer("quality"), preset.integer("size"))
@@ -193,9 +198,16 @@ private fun ExportPresets(data: Map<*, *>, quality: Int?, size: Int?, enabled: B
         }
     }
     if (edit) {
-        top.yukonga.miuix.kmp.basic.TextField(name, { name = it.take(40) },
-            label = "预设名称", singleLine = true, colors = glassTextFieldColors(),
-            modifier = Modifier.fillMaxWidth().testTag("export.preset.name"))
+        val name = nameField.text.toString()
+        val focus = LocalFocusManager.current
+        EditorSettingsCard {
+            TextFieldPreference(nameField, "预设名称",
+                modifier = Modifier.testTag("export.preset.name"),
+                enabled = enabled, insideMargin = EditorSettingsDefaults.RowPadding,
+                placeholder = "输入名称", inputTransformation = InputTransformation.maxLength(40),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                onKeyboardAction = { focus.clearFocus() })
+        }
         val existing = name.trim() in names
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (existing) TextButton("删除预设", hapticClick {

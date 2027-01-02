@@ -12,10 +12,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
@@ -31,7 +31,6 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -50,10 +49,8 @@ import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -79,7 +76,6 @@ internal fun FoldGalleryEditor(state: Map<*, *>, command: UiCommand, dialog: (St
 private fun FoldGalleryBody(state: Map<*, *>, command: UiCommand, dialog: (String) -> Unit,
                             categoryGap: Dp, photoLift: Dp, deviceDensity: Density, tray: BatchTrayLayout?,
                             tools: PhotoEditorTools, onViewport: (Rect, Rect, Float) -> Unit) {
-    val photoId = state.obj("photo").text("id")
     var tool by tools.tab
     var nested by tools.nested
     val focus = LocalFocusManager.current
@@ -110,8 +106,10 @@ private fun FoldGalleryBody(state: Map<*, *>, command: UiCommand, dialog: (Strin
     val editable = state.editable()
     val rows = styleRows(state)
     val groups = remember(rows, state.obj("settings")) { watermarkGroups(rows, state.obj("settings"), true) }
-    var groupKey by rememberSaveable(photoId) { mutableStateOf<String?>(null) }
-    val active = groupKey?.takeIf { groups.containsKey(it) } ?: rows.firstOrNull()?.text("category", "custom")
+    val selected = if (state.obj("document").flag("enabled", true)) rows.firstOrNull { it.flag("selected") } else null
+    val selectedId = selected?.text("id")
+    val (active, browse, selection) = rememberWatermarkCategory(groups, selected)
+    val gridStore = rememberSaveableStateHolder()
     val pageStore = rememberSaveableStateHolder()
     val categoryScroll = rememberLazyListState()
     // Gallery positions are measured from the physical left edge in both reading directions.
@@ -144,11 +142,9 @@ private fun FoldGalleryBody(state: Map<*, *>, command: UiCommand, dialog: (Strin
         val backdrop = rememberLayerBackdrop()
         val panelTop = y * 324
         val record = LocalStarMarkEffects.current.glass && isRuntimeShaderSupported()
-        val headerScene = rememberLayerBackdrop(onDraw = {
-            val scene = this
-            // Only the top band and its blur kernel can reach the header.
-            clipRect(bottom = (panelTop + 96.dp).toPx().coerceAtMost(size.height)) { scene.drawContent() }
-        })
+        // Only gallery content and its background are below this band. The RC08
+        // blur pipeline restricts sampling to the visible band plus its kernel.
+        val headerScene = rememberLayerBackdrop()
         val ime = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
         val visiblePanelHeight = (maxHeight - ime).coerceAtLeast(1.dp)
         val scrollEnd = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 12.dp
@@ -177,9 +173,11 @@ private fun FoldGalleryBody(state: Map<*, *>, command: UiCommand, dialog: (Strin
                         if (shown == "styles") {
                             val gap = x * 30
                             val gridWidth = minOf(x * 440, panelWidth - (gridLeft - panelLeft))
-                            val group = groups[active].orEmpty()
-                            key(active) {
-                                LazyVerticalGrid(GridCells.Fixed(2),
+                            if (active != null) gridStore.SaveableStateProvider(active) {
+                                val group = groups.getValue(active)
+                                val grid = rememberLazyGridState()
+                                grid.FollowWatermark(group.indexOfFirst { it.text("id") == selectedId }, selection)
+                                LazyVerticalGrid(GridCells.Fixed(2), state = grid,
                                     modifier = Modifier.fillMaxWidth().wrapContentWidth(AbsoluteAlignment.Left)
                                         .absoluteOffset(x = gridLeft - panelLeft).width(gridWidth).fillMaxHeight()
                                         .testTag("editor.gallery"),
@@ -200,7 +198,7 @@ private fun FoldGalleryBody(state: Map<*, *>, command: UiCommand, dialog: (Strin
                                         Box(Modifier.fillMaxWidth().aspectRatio(1.25f)
                                             .stockPress(interaction, StockPressKind.Watermark, editable).clip(shape)
                                             .clickable(interaction, indication = null, enabled = editable, role = Role.Button, onClick = chooseStyle)
-                                            .semantics { selected = marked }.testTag("watermark.$id")) {
+                                            .semantics { this.selected = marked }.testTag("watermark.$id")) {
                                             PhotoThumbnail(row.text("image"), Modifier.fillMaxSize().padding(EditorStripDefaults.Inset), row.text("title"),
                                                 contentScale = ContentScale.Fit, cornerRadius = EditorStripDefaults.ImageRadius)
                                             if (marked) Box(Modifier.matchParentSize().border(EditorStripDefaults.Stroke, CameraWatermarkYellow, shape))
@@ -230,7 +228,8 @@ private fun FoldGalleryBody(state: Map<*, *>, command: UiCommand, dialog: (Strin
                 ChromeTopBar(foldEditorBand = panelTop) {}
             }
             if (tool == "styles" && nested == null && active != null && categoriesBottom > categoriesTop) {
-                GalleryCategoryStrip(groups, active, categoryScroll, { groupKey = it },
+                categoryScroll.FollowWatermark(groups.keys.indexOf(active), "$active:$selection")
+                GalleryCategoryStrip(groups, active, categoryScroll, browse,
                     Modifier.absoluteOffset(stripLeft, categoriesTop).size(stripWidth, categoriesBottom - categoriesTop))
             }
             EditorPhotoWithTray(state, command, liftGroup.absoluteOffset(photoLeft, photoTop).size(photoWidth, photoSlotHeight),
@@ -239,7 +238,7 @@ private fun FoldGalleryBody(state: Map<*, *>, command: UiCommand, dialog: (Strin
                 Box(liftGroup.absoluteOffset(photoLeft, baselineChips).width(photoWidth).testTag("editor.photoShortcuts")) {
                     CameraWatermarkQuickControls(state, command, CameraWatermarkYellow, "经纬度", sidePadding = 0.dp, faceHeight = 27.dp) {
                         val on = state.obj("document").flag("enabled", true)
-                        CameraWatermarkOption("水印", "watermarks.enabled", MiuixIcons.Image, on, true, editable, null,
+                        CameraWatermarkOption("水印", "watermarks.enabled", StarMarkIcons.Image, on, true, editable, null,
                             CameraWatermarkYellow, if (on) "已开启" else "已关闭", faceHeight = 27.dp) { command.patch("照片水印开关", "enabled" to !on) }
                     }
                 }
@@ -251,7 +250,7 @@ private fun FoldGalleryBody(state: Map<*, *>, command: UiCommand, dialog: (Strin
                 }
             }
             Box(Modifier.absoluteOffset(side - 2.dp, faceTop - 2.dp)) {
-                CameraCircle("关闭编辑", "navigation.back", MiuixIcons.Close, ready, editable, glyphSize = 24.5.dp) { command.send("navigate.back") }
+                CameraCircle("关闭编辑", "navigation.back", StarMarkIcons.Close, ready, editable, glyphSize = 24.5.dp) { command.send("navigate.back") }
             }
             val saveFace = 44.dp * (162f / 112f)
             Box(Modifier.absoluteOffset(axis - 22.dp - x * 20 - saveFace - 2.dp, faceTop - 2.dp)) {

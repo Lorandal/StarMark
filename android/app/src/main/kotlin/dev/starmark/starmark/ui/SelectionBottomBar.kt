@@ -49,7 +49,7 @@ internal fun WatermarkSelectionBar(state: Map<*, *>, command: UiCommand, importT
                                 scaleX = frame.navigationScale; scaleY = frame.navigationScale
                             }.then(if (interactive) Modifier else Modifier.clearAndSetSemantics {})) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Box(Modifier.widthIn(max = 480.dp).fillMaxWidth()) {
+                            Box(Modifier.widthIn(max = 480.dp).fillMaxWidth().barPressGuard(interactive)) {
                                 ChromeTextButton("导入水印文件", importTag, interactive) { command.send("style.import") }
                             }
                         }

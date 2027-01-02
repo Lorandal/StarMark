@@ -10,11 +10,12 @@ import '../../protocol/staruw/contract.dart';
 
 class WatermarkRepository {
   final Directory base;
-  WatermarkRepository(this.base);
+  final FactoryWatermarkCatalog? factoryCatalog;
+  WatermarkRepository(this.base, {this.factoryCatalog});
   final Set<String> _staruwIds = {};
   // Catalog removal and resource lifetime are separate: existing draft history
   // and saved designs may still refer to a removed package's exact ID.
-  Future<Set<String>> _removedIds() async {
+  Future<Set<String>> removedIds() async {
     final file = File('${root.path}/.removed.json');
     if (!await file.exists()) return {};
     if (await file.length() > watermarkJsonLimit) {
@@ -47,7 +48,7 @@ class WatermarkRepository {
         )) {
       throw const FormatException('仅可删除自定义水印');
     }
-    final removed = await _removedIds()
+    final removed = await removedIds()
       ..addAll(selected);
     final target = File('${root.path}/.removed.json');
     final pending = File('${target.path}.tmp');
@@ -68,7 +69,7 @@ class WatermarkRepository {
   /// editable photo. Resolve only local, validated payloads, never photo paths.
   Future<StylePreset?> retainedStyle(String id) async {
     if (!RegExp(r'^[a-zA-Z0-9_-]{1,100}$').hasMatch(id) ||
-        !(await _removedIds()).contains(id)) {
+        !(await removedIds()).contains(id)) {
       return null;
     }
     try {
@@ -220,7 +221,9 @@ class WatermarkRepository {
 
   Future<Map<String, Uint8List>> files(String id) async {
     if (FactoryWatermarkCatalog.isFactoryId(id)) {
-      return (await FactoryWatermarkCatalog.load()).files(id);
+      final catalog =
+          factoryCatalog ?? await FactoryWatermarkCatalog.load(base: base);
+      return catalog.files(id);
     }
     final result = <String, Uint8List>{};
     var dir = directory(id);
@@ -252,7 +255,7 @@ class WatermarkRepository {
   Future<List<({String digest, String identity})>> importRecords() async {
     final records = <({String digest, String identity})>[];
     if (!await root.exists()) return records;
-    final removed = await _removedIds();
+    final removed = await removedIds();
     await for (final dir in root.list(followLinks: false)) {
       if (dir is! Directory ||
           removed.contains(dir.path.split(Platform.pathSeparator).last) ||
@@ -285,7 +288,7 @@ class WatermarkRepository {
 
   Future<List<StylePreset>> list() async {
     if (!await root.exists()) return [];
-    final removed = await _removedIds();
+    final removed = await removedIds();
     final styles = <StylePreset>[];
     await for (final entry in root.list(followLinks: false)) {
       if (entry is! Directory ||
@@ -293,7 +296,9 @@ class WatermarkRepository {
         continue;
       }
       final id = entry.path.split(Platform.pathSeparator).last;
-      if (removed.contains(id)) continue;
+      if (removed.contains(id) || FactoryWatermarkCatalog.isFactoryId(id)) {
+        continue;
+      }
       try {
         final localFile = File('${entry.path}/staruw-local.json');
         if (await localFile.exists()) {
@@ -501,4 +506,3 @@ class WatermarkRepository {
 class WatermarkInstallCancelled implements Exception {
   const WatermarkInstallCancelled();
 }
-

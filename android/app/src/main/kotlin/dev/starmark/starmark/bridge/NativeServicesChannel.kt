@@ -10,6 +10,7 @@ import dev.starmark.starmark.media.PhotoEffects
 import dev.starmark.starmark.media.PhotoService
 import dev.starmark.starmark.storage.DocumentStore
 import dev.starmark.starmark.storage.PrivateFiles
+import dev.starmark.starmark.storage.StarFontStore
 import dev.starmark.starmark.storage.SystemFontStore
 import dev.starmark.starmark.updates.installedAppUpdateInfo
 import dev.starmark.starmark.xiaomi.XiaomiFilterBlur
@@ -82,6 +83,7 @@ internal class NativeServicesChannel(
                 xiaomiLunarDate((args["year"] as Number).toInt(), (args["month"] as Number).toInt(), (args["day"] as Number).toInt())
             }
             "fonts" -> work.background(result) { fonts.listFonts() }
+            "fonts.status" -> work.background(result) { StarFontStore.status(app.filesDir) }
             "prepareFont" -> work.background(result) { fonts.prepareFont(args["id"] as String) }
             else -> result.notImplemented()
         }

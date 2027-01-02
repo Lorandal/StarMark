@@ -5,22 +5,21 @@ package dev.starmark.starmark.ui
 internal enum class GlassMode(val id: String, val title: String) {
     Frosted("frost", "柔光磨砂"),
     SystemGlass("glass", "柔光玻璃"),
+    Miuix("miuix", "MIUIX玻璃"),
     Off("off", "关"),
 }
 
 internal fun resolveGlassMode(requested: String?, legacy: Boolean?, supported: Boolean): GlassMode {
-    val mode = requested ?: if (legacy == false) "off" else "auto"
-    return when (mode) {
-        "auto" -> if (supported) GlassMode.SystemGlass else GlassMode.Frosted
-        "glass" -> if (supported) GlassMode.SystemGlass else GlassMode.Frosted
-        "off" -> GlassMode.Off
-        else -> GlassMode.Frosted
+    val id = requested ?: if (legacy == false) GlassMode.Off.id else "auto"
+    val mode = when (id) {
+        "auto" -> GlassMode.SystemGlass
+        else -> GlassMode.entries.firstOrNull { it.id == id } ?: GlassMode.Frosted
     }
+    return if (mode == GlassMode.SystemGlass && !supported) GlassMode.Frosted else mode
 }
 
 internal fun glassModeChoices(supported: Boolean): List<GlassMode> =
-    if (supported) listOf(GlassMode.Frosted, GlassMode.SystemGlass, GlassMode.Off)
-    else listOf(GlassMode.Frosted, GlassMode.Off)
+    if (supported) GlassMode.entries else GlassMode.entries.filterNot { it == GlassMode.SystemGlass }
 
 internal fun isSystemGlassReady(sdk: Int, blur: Boolean, bionic: Boolean, enabled: Boolean, materialStyle: Int, methods: Boolean): Boolean =
     sdk >= 33 && blur && bionic && enabled && materialStyle == 1 && methods

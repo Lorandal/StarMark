@@ -9,7 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.graphics.GraphicsLayerScope
@@ -17,14 +17,19 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.unit.Density
 import top.yukonga.miuix.kmp.blur.*
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 
 /** Vendor background blur must share the Activity window with the Flutter texture. */
 internal class ChromeOverlayState {
-    data class Entry(val owner: Any, val content: @Composable () -> Unit)
+    class Entry(val owner: Any, val acceptsInput: State<Boolean>, val content: @Composable () -> Unit)
     val entries = mutableStateListOf<Entry>()
-    val entry: Entry? get() = entries.lastOrNull()
+    // Menus release input as soon as they start closing. Blocking dialogs keep
+    // ownership until their entire scrim is gone, including during reversals.
+    val inputOwner: Any? get() = entries.lastOrNull { it.acceptsInput.value }?.owner
 
-    fun show(owner: Any, content: @Composable () -> Unit) { entries.add(Entry(owner, content)) }
+    fun show(owner: Any, acceptsInput: State<Boolean>, content: @Composable () -> Unit) {
+        entries.add(Entry(owner, acceptsInput, content))
+    }
     fun remove(owner: Any) {
         val index = entries.indexOfFirst { it.owner === owner }
         // A menu may launch an independent dialog before its exit animation finishes.
@@ -38,22 +43,16 @@ private val LocalChromeOverlay = staticCompositionLocalOf<ChromeOverlayState?> {
 @Composable
 internal fun ChromeOverlayHost(content: @Composable () -> Unit) {
     val host = remember { ChromeOverlayState() }
-    val focusManager = LocalFocusManager.current
+    val inputOwner = host.inputOwner
     val keyboard = LocalSoftwareKeyboardController.current
     val effects = LocalStarMarkEffects.current
     // Never replay native blur Views into a captured scene: that shifts their sampling.
-    val record = host.entry != null && effects.glass && !effects.systemGlass && isRuntimeShaderSupported()
+    val record = host.entries.isNotEmpty() && effects.glass && !effects.systemGlass && isRuntimeShaderSupported()
     val backdrop = rememberExternalPhotoBackdrop(record)
-    LaunchedEffect(host.entry?.owner) {
-        if (host.entry != null) {
-            focusManager.clearFocus(force = true)
-            keyboard?.hide()
-        }
-    }
     CompositionLocalProvider(LocalChromeOverlay provides host) {
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().focusGroup()
-                .then(if (record) Modifier.layerBackdrop(backdrop) else Modifier).then(if (host.entry != null)
+                .then(if (record) Modifier.layerBackdrop(backdrop) else Modifier).then(if (inputOwner != null)
                 Modifier.focusProperties { canFocus = false }.clearAndSetSemantics {}
                 else Modifier)) {
                 content()
@@ -64,21 +63,26 @@ internal fun ChromeOverlayHost(content: @Composable () -> Unit) {
                 val captured = key(entry.owner) {
                     val captured = rememberLayerBackdrop()
                     val source = remember(previousSources) { StackedBackdrop(previousSources) }
-                    val active = entry.owner === host.entry?.owner
+                    val active = entry.owner === inputOwner
                     val focus = remember { FocusRequester() }
+                    var ownsFocus by remember { mutableStateOf(false) }
                     Box(Modifier.fillMaxSize().scrollBoundaryHaptics().focusProperties {
                         canFocus = active
                         if (active) onExit = { cancelFocusChange() }
                     // Focus the non-editable modal container, not its first/last input.
                     // Its children still participate in keyboard navigation and the trap.
-                    }.focusRequester(focus).focusable()
-                        .then(if (record && !active) Modifier.layerBackdrop(captured) else Modifier)
+                    }.onFocusChanged { ownsFocus = it.hasFocus }.focusRequester(focus).focusable()
+                        // An exiting popup releases input before it stops sampling its parent.
+                        .then(if (record && entry.owner !== host.entries.lastOrNull()?.owner) Modifier.layerBackdrop(captured) else Modifier)
                         .then(if (active) Modifier else Modifier.clearAndSetSemantics {})) {
                         CompositionLocalProvider(LocalChromeBackdrop provides source, LocalChromeOverlayActive provides active) {
                             entry.content()
                         }
                     }
-                    LaunchedEffect(active) { if (active) focus.requestFocus() }
+                    LaunchedEffect(active) {
+                        // A child may have already acquired focus while another overlay exits.
+                        if (active && !ownsFocus && focus.requestFocus()) keyboard?.hide()
+                    }
                     captured
                 }
                 sources = sources + captured
@@ -94,18 +98,20 @@ private class StackedBackdrop(private val layers: List<Backdrop>) : Backdrop {
     override val isCoordinatesDependent = true
     override val offsetResidualX get() = layers.first().offsetResidualX
     override val offsetResidualY get() = layers.first().offsetResidualY
-    override fun DrawScope.drawBackdrop(density: Density, coordinates: LayoutCoordinates?, layerBlock: (GraphicsLayerScope.() -> Unit)?, downscaleFactor: Int) {
+    override val backdropCoordinates get() = layers.first().backdropCoordinates
+    override fun DrawScope.drawBackdrop(density: Density, coordinates: LayoutCoordinates?, layerBlock: (GraphicsLayerScope.() -> Unit)?, downscaleFactor: Float) {
         layers.forEach { layer -> with(layer) { drawBackdrop(density, coordinates, layerBlock, downscaleFactor) } }
     }
 }
 
 @Composable
-internal fun ChromeOverlay(content: @Composable () -> Unit) {
+internal fun ChromeOverlay(acceptsInput: Boolean = true, content: @Composable () -> Unit) {
     val host = checkNotNull(LocalChromeOverlay.current) { "ChromeOverlay requires the Activity overlay host" }
     val owner = remember { Any() }
+    val interactive = rememberUpdatedState(acceptsInput)
     val latestContent by rememberUpdatedState(content)
     DisposableEffect(host, owner) {
-        host.show(owner) { latestContent() }
+        host.show(owner, interactive) { latestContent() }
         onDispose { host.remove(owner) }
     }
 }

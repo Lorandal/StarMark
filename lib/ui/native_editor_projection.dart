@@ -131,7 +131,10 @@ class NativeEditorProjection {
               'id': f.id,
               'title': f.title,
               'source': 'bundled',
-              'asset': f.asset,
+              if (f.id == 'mi-sans')
+                ...editor.miSansPreview
+              else
+                'asset': f.asset,
               'weight': f.weight,
               'axes': f.axes,
             },

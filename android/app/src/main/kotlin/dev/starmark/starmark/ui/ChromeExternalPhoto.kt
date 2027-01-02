@@ -85,8 +85,7 @@ internal fun rememberTemplateHeaderBackdrop(record: Boolean, bounds: State<Rect?
     val revision = LocalChromePhotoRevision.current.copy(geometryRevision = 0)
     val frame by rememberChromePhotoFrame(record && slotSize != null, revision, slotSize)
     val path = remember { Path() }
-    return rememberLayerBackdrop(onDraw = {
-        drawRect(background)
+    return rememberLayerBackdrop(backgroundColor = background, onDrawUnderlay = {
         val slot = bounds.value
         val image = frame?.image
         if (slot != null && image != null && !slot.isEmpty) {
@@ -98,7 +97,6 @@ internal fun rememberTemplateHeaderBackdrop(record: Boolean, bounds: State<Rect?
                     filterQuality = FilterQuality.Low)
             }
         }
-        drawContent()
     })
 }
 
@@ -113,7 +111,7 @@ internal fun rememberExternalPhotoBackdrop(record: Boolean, originInWindow: Offs
     // Closing drops both the snapshot state and its recorded GraphicsLayer. Let reference
     // ownership release bitmap storage; recycle() could race the render thread's retained image.
     return key(record) {
-        rememberLayerBackdrop(onDraw = {
+        rememberLayerBackdrop(onDrawUnderlay = {
             photo?.value?.let { frame ->
                 val origin = paneOrigin
                 if (origin == null) view.getLocationInWindow(windowOrigin)
@@ -131,7 +129,6 @@ internal fun rememberExternalPhotoBackdrop(record: Boolean, originInWindow: Offs
                     )
                 }
             }
-            drawContent()
         })
     }
 }

@@ -269,6 +269,7 @@ class NativeUiBridge extends ChangeNotifier {
       !busy &&
       !_workspace.openingTemplate &&
       !_workspace.switchingBatch &&
+      !photoEditor.resources.visible &&
       !editor.history.interacting &&
       _updates.available == null &&
       _importStatus.result == null &&
@@ -403,6 +404,7 @@ class NativeUiBridge extends ChangeNotifier {
         'id': _operationId,
       },
       'import': _importStatus.toJson(),
+      'resources': photoEditor.resourceState,
       'privacyPrompt': _privacyPrompt,
       if (_privacyPrompt) 'privacyCustomScene': editor.document.isStaruw,
       'exportDialog': _export.dialogSnapshot,
@@ -620,6 +622,11 @@ class NativeUiBridge extends ChangeNotifier {
       if (command['version'] != 1) throw const FormatException('不支持此界面协议版本');
       final action = command['action'];
       if (action is! String) throw const FormatException('命令缺少操作名称');
+      final resources = photoEditor.resources;
+      if (resources.visible && action == 'navigate.back') {
+        resources.dismiss();
+        return {'ok': true};
+      }
       if (action == 'share.choose' ||
           action == 'share.cancel' ||
           (action == 'navigate.back' && _shares.choosing)) {
@@ -1195,6 +1202,14 @@ class NativeUiBridge extends ChangeNotifier {
           );
         case 'batch.cancel':
           _batchExport.cancel();
+        case 'resources.open':
+          if (_page == 'settings') await resources.open();
+        case 'resources.start':
+          unawaited(resources.start());
+        case 'resources.dismiss':
+          resources.dismiss();
+        case 'resources.cancel':
+          resources.cancel();
         case 'settings.update':
           await _preferences.update(nativeMap(command['patch']));
         case 'settings.checkUpdate':

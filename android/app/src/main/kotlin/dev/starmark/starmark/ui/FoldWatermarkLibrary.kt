@@ -8,8 +8,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Image
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal val CameraWatermarkYellow = Color(0xFFFFCE16)
@@ -20,7 +18,7 @@ internal fun FoldWatermarkLibrary(state: Map<*, *>, command: UiCommand, rightIns
     Column(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.background).testTag("editor.inline.styles")) {
         CameraWatermarkQuickControls(state, command, CameraWatermarkYellow, locationLabel = "经纬度") {
             CameraWatermarkOption(
-                title = "水印", tag = "watermarks.enabled", icon = MiuixIcons.Image,
+                title = "水印", tag = "watermarks.enabled", icon = StarMarkIcons.Image,
                 selected = watermarkOn, available = true, editable = state.editable(),
                 unavailableReason = null, accent = CameraWatermarkYellow,
                 stateLabel = if (watermarkOn) "已开启" else "已关闭",

@@ -274,52 +274,63 @@ class WatermarkPackageCodec {
     return checksums;
   }
 
+  /// Read bounded ZIP entries without interpreting the watermark document.
+  /// Downloaded factory archives omit the fonts and marks supplied by the APK.
+  /// They use the same strict ZIP transport checks as imported documents.
+  static Map<String, Uint8List> readArchiveFiles(
+    Uint8List bytes, {
+    void Function(int)? onExpanded,
+  }) {
+    final checksums = _preflight(bytes);
+    // Reserve the bounded declared expansion before any inflation. Successful
+    // entries must match it exactly; failed children still consume the
+    // collection budget instead of allowing repeated expensive corrupt input.
+    onExpanded?.call(
+      checksums.values.fold(0, (sum, entry) => sum + entry.size),
+    );
+    final archive = ZipDecoder().decodeBytes(bytes, verify: true);
+    final all = <String, Uint8List>{};
+    final names = <String>{};
+    var total = 0;
+    for (final entry in archive) {
+      final name = entry.name.endsWith('/')
+          ? entry.name.substring(0, entry.name.length - 1)
+          : entry.name;
+      if (!safeWatermarkPath(name) ||
+          !names.add(staruwCaseFold(name)) ||
+          !checksums.containsKey(entry.name) ||
+          entry.isSymbolicLink) {
+        throw const FormatException('非法或重复 ZIP 资源路径');
+      }
+      if (!entry.isFile) continue;
+      final out = BoundedWatermarkOutput();
+      entry.writeContent(out);
+      final value = out.getBytes();
+      total += value.length;
+      if (value.length != checksums[entry.name]!.size ||
+          value.length != entry.size ||
+          total > watermarkTotalLimit) {
+        throw const FormatException('ZIP 实际解压超限');
+      }
+      if (getCrc32(value) != checksums[entry.name]!.crc) {
+        throw const FormatException('ZIP 资源 CRC 校验失败');
+      }
+      if (entry.name.startsWith('__MACOSX/') ||
+          entry.name.split('/').last == '.DS_Store') {
+        continue;
+      }
+      all[entry.name] = value;
+    }
+    return all;
+  }
+
   static WatermarkPackage decode(
     List<int> input, {
     void Function(int)? onExpanded,
   }) {
     try {
       final bytes = Uint8List.fromList(input);
-      final checksums = _preflight(bytes);
-      // Reserve the bounded declared expansion before any inflation. Successful
-      // entries must match it exactly; failed children still consume the
-      // collection budget instead of allowing repeated expensive corrupt input.
-      onExpanded?.call(
-        checksums.values.fold(0, (sum, entry) => sum + entry.size),
-      );
-      final archive = ZipDecoder().decodeBytes(bytes, verify: true);
-      final all = <String, Uint8List>{};
-      final names = <String>{};
-      var total = 0;
-      for (final entry in archive) {
-        final name = entry.name.endsWith('/')
-            ? entry.name.substring(0, entry.name.length - 1)
-            : entry.name;
-        if (!safeWatermarkPath(name) ||
-            !names.add(staruwCaseFold(name)) ||
-            !checksums.containsKey(entry.name) ||
-            entry.isSymbolicLink) {
-          throw const FormatException('非法或重复 ZIP 资源路径');
-        }
-        if (!entry.isFile) continue;
-        final out = BoundedWatermarkOutput();
-        entry.writeContent(out);
-        final value = out.getBytes();
-        total += value.length;
-        if (value.length != checksums[entry.name]!.size ||
-            value.length != entry.size ||
-            total > watermarkTotalLimit) {
-          throw const FormatException('ZIP 实际解压超限');
-        }
-        if (getCrc32(value) != checksums[entry.name]!.crc) {
-          throw const FormatException('ZIP 资源 CRC 校验失败');
-        }
-        if (entry.name.startsWith('__MACOSX/') ||
-            entry.name.split('/').last == '.DS_Store') {
-          continue;
-        }
-        all[entry.name] = value;
-      }
+      final all = readArchiveFiles(bytes, onExpanded: onExpanded);
       var configs = all.keys
           .where((p) => p == 'config.json' || p.endsWith('/config.json'))
           .toList();

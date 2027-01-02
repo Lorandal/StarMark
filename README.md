@@ -1,47 +1,105 @@
+<div align="center">
+
 # StarMark 星拓
 
-StarMark 是一款以本地处理为主的 Android 照片水印工具，支持拍摄参数、预设型号、文字与图片签名，以及自定义水印模板。
+**为照片添加拍摄参数、签名和动态水印**
 
-当前版本：**Beta.0.9.0.68_920A735**。最低支持 Android 13。正式版尚未发布。
+<p>
+  <img src="https://img.shields.io/badge/Beta-69-996315?style=flat-square" alt="Beta 69" />
+  <img src="https://img.shields.io/badge/Android-13%2B-26734C?style=flat-square" alt="Android 13 及以上" />
+  <img src="https://img.shields.io/badge/MIUIX-0.9.5--rc08-2468C9?style=flat-square" alt="MIUIX 0.9.5-rc08" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.1-515865?style=flat-square" alt="源码许可 MITNC 1.1" /></a>
+</p>
 
-## 下载与安装
+**[从 GitLab 下载](https://gitlab.com/Lorandal/StarMark/-/releases) · [从 GitHub 下载](https://github.com/Lorandal/StarMark/releases) · [更新日志](update.md)**
 
-- [GitHub 下载](https://github.com/Lorandal/StarMark/releases/tag/Beta.0.9.0.68_920A735)
-- [GitLab 下载](https://gitlab.com/Lorandal/StarMark/-/releases/Beta.0.9.0.68_920A735)
+[核心功能](#核心功能) · [水印与字体](#水印与字体) · [导出与隐私](#导出与隐私) · [安装与升级](#安装与升级) · [从源码构建](#从源码构建) · [致谢与许可](#致谢与许可)
 
-大多数手机选择 `arm64-v8a.apk`，其他设备按架构选择。下载后可使用同名 `.sha256` 文件或 `SHA256SUMS.txt` 核对文件完整性。
+</div>
 
-Beta 与正式版使用 `com.realize.starmark`，后续同签名升级可保留数据。内部 Dev 使用不同包名，可与 Beta 并存；安装 Beta 不会自动搬移 Dev 中的草稿与设置。
+## 核心功能
 
-## 功能
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>拍摄信息</strong><br />
+      从照片读取机型、焦距、光圈、快门、ISO、时间和地点。可按系列浏览预设机型，也可用中文品牌名或别名搜索。
+    </td>
+    <td width="50%" valign="top">
+      <strong>水印编辑</strong><br />
+      边调整边预览文字、图片签名、背景和位置。支持自选文字颜色的模板可以直接输入或粘贴 HEX 色值。
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <strong>动态照片</strong><br />
+      新春、运动和新年系列共 8 款水印支持动态预览，导出 Live 照片时水印也能随画面播放。
+    </td>
+    <td valign="top">
+      <strong>多图编辑</strong><br />
+      逐张调整照片，导出前预览「各自水印」或「统一水印」。统一水印只用于本次导出，保留每张照片原有的编辑结果。
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <strong>收藏与草稿</strong><br />
+      可收藏常用水印，快速找回最近用过的 8 款。编辑时支持撤销、重做，最多保留 20 条草稿。
+    </td>
+    <td valign="top">
+      <strong>界面与大屏</strong><br />
+      折叠屏内屏和平板横屏时，左侧预览照片，右侧调整水印。柔光效果可选「柔光磨砂」「MIUIX玻璃」或「关」，兼容设备还可选「柔光玻璃」。
+    </td>
+  </tr>
+</table>
 
-- 内置 84 款、11 类水印，支持编辑时实时预览、导入外部模板与 StarUW 模板包。水印库可收藏模板，也可从最近使用的 8 款中选择。
-- 新春、运动和新年系列共 8 款水印支持动态预览和 Live 照片动态导出。新春静态版需手动点播放开启动效。
-- 支持从系统分享面板导入单张或多张照片、水印 ZIP 或合集、字体及图片素材。
-- 提供按系列浏览的 149 款预设型号，支持按中文品牌、系列和别名搜索。水印可使用文字签名、图片签名和自定义参数图标。
-- 支持最多 20 条草稿、撤销重做和逐模板记忆。多张照片可逐张编辑，导出时可保留各自的水印或选择统一水印，支持预览、后台导出和失败重试。
-- 单张和批量导出都可按 1–100% 调节清晰度和尺寸，并保存为预设。默认嵌入可恢复原片，关闭后可减小文件，成片无法再还原原片。HDR 和 Live 的保留取决于原文件、导出设置及设备能力。
-- 静态 SDR 照片可保存为隐私副本，移除拍摄元数据和可恢复原片，也可隐藏水印地点。原照片像素中已有的文字仍会显示。
-- 冷启动自动检查更新，关于页也可手动检查。可在应用内下载更新，优先使用 GitLab，按当前安装架构匹配下载包。开启通知后可在通知栏查看下载和批量导出进度。
-- 网页工作台用于设计和导出模板，照片处理在 App 中完成。
+## 水印与字体
 
-自动移除相机水印属于实验功能，仅在照片具有可验证的恢复数据时处理。JPEG 重新编码会产生编码误差；不同厂商的 HDR、Live 格式与显示效果可能有差异。
+安装后即可离线使用 **17 款水印**，涵盖徕卡、标准、打卡和经典。下载其余 67 款后，共有 **11 类、84 款**，包括胶片、运动及节日系列。
 
-用户可见变化见[更新日志](update.md)。
+- **水印下载**　首次启动时可选择下载水印合集。默认从 GitLab 下载，连接异常时会尝试 GitHub。稍后可在「设置 → 资源下载」补齐缺失的水印或检查更新，已是最新版本的水印无需重复下载。
+- **MiSans 字体**　系统正在使用 MiSans 时无需下载。使用其他字体时，可在同意字体许可后从[小米官网](https://hyperos.mi.com/font/zh/download/)下载。
+- **自定义模板**　支持水印 ZIP、水印合集和 StarUW 模板包。网页工作台使用样张设计模板，导入应用后即可用于自己的照片。
+
+从相册或文件管理器选择「分享 → StarMark 星拓」，可导入单张或多张照片、水印包、字体和图片素材。
+
+## 导出与隐私
+
+照片编辑和导出在设备上完成。检查应用更新、下载水印或字体时需要联网。
+
+| 导出选项 | 说明 |
+| --- | --- |
+| 清晰度与尺寸 | 单张和多图均可分别调节清晰度和尺寸，范围为 1%–100%。可查看预计文件大小和像素尺寸，并保存导出预设 |
+| 嵌入原片 | 默认开启。关闭可减小文件体积，之后无法从成片还原原片 |
+| 隐私副本 | 适用于静态 SDR 照片。移除拍摄元数据和嵌入的原片，可另外隐藏水印中的地点。原画面中已有的文字仍会保留 |
+| HDR 与 Live | 保留效果取决于原文件格式、导出设置和设备能力 |
+
+自动移除相机水印属于实验性功能，仅处理带有可验证恢复数据的照片。JPEG 重新编码可能产生画质损失。
+
+## 安装与升级
+
+支持 Android 13 及以上版本。多数手机和平板请选择 `arm64-v8a` 安装包。发布页提供同名 `.sha256` 文件和 `SHA256SUMS.txt`，可核对安装包完整性。
+
+应用启动时会自动检查更新，也可在「关于」中手动检查。默认优先从 GitLab 下载更新。开启通知后，可在通知栏查看后台下载和批量导出进度。
+
+Beta 与正式版共用应用标识 `com.realize.starmark`。使用官方签名的新版可覆盖升级。开发版独立安装，草稿和设置分开保存。
 
 ## 从源码构建
 
-项目使用 Flutter / Dart、Kotlin / Compose 和 Android 原生媒体处理组件。字体素材不随公开源码分发；自行构建前，需要取得相应字体授权，并按 `pubspec.yaml` 的字体配置准备资源。安装 Flutter、JDK 和 Android SDK、配置相应环境变量后，先将 `version.properties` 改为开发渠道（`channel=Dev`，迭代号使用 `0..49` 或 `100..499`），再在项目根目录执行：
+公开测试源码位于 [GitLab](https://gitlab.com/Lorandal/StarMark) 和 [GitHub](https://github.com/Lorandal/StarMark) 的 `Beta` 分支。界面基于 Kotlin 和 Jetpack Compose，Flutter 与 Dart 负责水印排版和绘制，Android 原生层处理照片编码与拍摄信息。
+
+1. 配置 Flutter、JDK 和 Android SDK。公开源码不附带字体文件，请按 `pubspec.yaml` 的声明准备已获授权的字体资源。
+2. 在 `version.properties` 中设置 `channel=Dev`，并将 `iteration` 设为 `0` 至 `49` 或 `100` 至 `499` 之间的整数。
+3. 在项目根目录获取依赖并构建开发版。
 
 ```powershell
 ./scripts/flutter.ps1 pub get
 ./scripts/flutter.ps1 build apk --debug
 ```
 
-维护者发布证书不随源码提供。自行构建使用本地开发签名，不能覆盖安装官方发布包。
+自行构建使用本地开发签名，不能覆盖官方发布包。
 
-`Beta` 保存公开测试源码，`Release` 暂存正式版发布说明。版本按四段数字顺序比较；例如 `Beta.1.0.1.55` 转正式版为 `Release.1.0.2.0`。安装包版本末尾为构建快照摘要前七位大写字母和数字；公开源码附件因排除内部说明文档，使用单独的 SHA-256 校验值。
+## 致谢与许可
 
-## 许可与归属
+感谢 [MIUIX](https://github.com/compose-miuix-ui/miuix)、[Flutter](https://github.com/flutter/flutter)、[Haze](https://github.com/chrisbanes/haze)、[AndroidX Media3](https://github.com/androidx/media) 和 [mozjpeg](https://github.com/mozilla/mozjpeg) 等项目。
 
-字体、素材及第三方组件遵循各自许可，相关许可文件随源码保留。源码公开不改变第三方资源的许可范围。
+StarMark 自有代码采用 [MITNC 1.1（MIT + No Capture）](LICENSE) 源码可用许可证。字体、水印素材和第三方组件分别遵循各自的许可条款。

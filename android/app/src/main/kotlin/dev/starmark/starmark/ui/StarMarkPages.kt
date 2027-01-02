@@ -41,11 +41,6 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Image
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.SelectAll
 import top.yukonga.miuix.kmp.preference.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import dev.starmark.starmark.BuildConfig
@@ -82,10 +77,10 @@ internal fun HomePage(state: Map<*, *>, command: UiCommand, chromeInsets: Paddin
                 if (selecting && !selectionInChrome) TextButton("取消", hapticClick { command.send("draft.selection.cancel") }, enabled = !busy, modifier = Modifier.testTag("draft.selection.cancel"), insideMargin = PaddingValues(horizontal = 8.dp, vertical = 8.dp))
                 if (drafts.isNotEmpty() && !selectionInChrome) {
                     IconButton(hapticClick(toggleHaptic(selection.flag("allSelected"))) { command.send("draft.selection.all", "selected" to !selection.flag("allSelected")) }, enabled = !busy, modifier = Modifier.size(48.dp).testTag("draft.selection.all")) {
-                        Icon(MiuixIcons.SelectAll, if (selection.flag("allSelected")) "取消全选草稿" else "全选草稿", Modifier.size(22.dp))
+                        Icon(StarMarkIcons.SelectAll, if (selection.flag("allSelected")) "取消全选草稿" else "全选草稿", Modifier.size(22.dp))
                     }
                     if (!selectionInChrome) IconButton(hapticClick { deletingIds = drafts.filter { it.flag("selected") }.map { it.text("id") } }, enabled = !busy && selection.integer("selectedCount") > 0, modifier = Modifier.size(48.dp).testTag("draft.delete")) {
-                        Icon(MiuixIcons.Delete, "删除选中的草稿", Modifier.size(22.dp), tint = if (selection.integer("selectedCount") > 0) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onSurface.copy(alpha = .3f))
+                        Icon(StarMarkIcons.Delete, "删除选中的草稿", Modifier.size(22.dp), tint = if (selection.integer("selectedCount") > 0) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onSurface.copy(alpha = .3f))
                     }
                 }
             }
@@ -187,7 +182,9 @@ internal fun SettingsPage(state: Map<*, *>, command: UiCommand, chromeInsets: Pa
                         onSelectedIndexChange = { command.send("settings.update", "patch" to mapOf("theme" to themes[it])) })
                     val effects = LocalStarMarkEffects.current
                     val modes = glassModeChoices(effects.systemGlassSupported)
-                    ChromeDropdownPreference(modes.map { it.title }, modes.indexOf(effects.mode).coerceAtLeast(0), "柔光效果",
+                    // Keep an explicit preference selected even while its rendering backend falls back.
+                    val preferredMode = modes.firstOrNull { it.id == settings["glassMode"] } ?: effects.mode
+                    ChromeDropdownPreference(modes.map { it.title }, modes.indexOf(preferredMode).coerceAtLeast(0), "柔光效果",
                         modifier = row.testTag("settings.glass"), insideMargin = EditorSettingsDefaults.RowPadding,
                         onSelectedIndexChange = { command.send("settings.update", "patch" to mapOf("glassMode" to modes[it].id)) })
                     SwitchPreference(settings.flag("reduceMotion"), { command.send("settings.update", "patch" to mapOf("reduceMotion" to it)) },
@@ -209,6 +206,7 @@ internal fun SettingsPage(state: Map<*, *>, command: UiCommand, chromeInsets: Pa
         }
         item(key = "experiments") {
             EditorSettingsCard {
+                ResourceDownloadPreference(state, command)
                 ArrowPreference("实验性功能", modifier = row.testTag("settings.experiments"), insideMargin = EditorSettingsDefaults.RowPadding,
                     onClick = { command.send("navigate", "page" to "experiments") })
             }
@@ -220,7 +218,7 @@ internal fun SettingsPage(state: Map<*, *>, command: UiCommand, chromeInsets: Pa
                         summary = buildDetails(BuildConfig.BUILD_CHANNEL, BuildConfig.SOURCE_SHA256, BuildConfig.BUILD_TIMESTAMP),
                         insideMargin = EditorSettingsDefaults.DetailedRowPadding,
                         modifier = row.testTag("settings.version").combinedClickable(interactionSource = versionInteraction, indication = null,
-                            role = Role.Button, onLongClickLabel = "查看开源代码许可和组件详情", onLongClick = { askDetails = true }, onClick = {}))
+                            role = Role.Button, onLongClickLabel = "查看软件许可和组件详情", onLongClick = { askDetails = true }, onClick = {}))
                     val hasTask = appUpdate.text("phase").isNotEmpty()
                     ArrowPreference("检查更新", summary = updateStatus(appUpdate),
                         enabled = (hasTask || !appUpdate.flag("checking")) && !state.flag("busy"), insideMargin = EditorSettingsDefaults.RowPadding,
@@ -229,14 +227,14 @@ internal fun SettingsPage(state: Map<*, *>, command: UiCommand, chromeInsets: Pa
                     if (showDetails) {
                         ArrowPreference("Miuix 组件", modifier = row.testTag("settings.components"), insideMargin = EditorSettingsDefaults.RowPadding,
                             onClick = { command.send("navigate", "page" to "components") })
-                        ArrowPreference("开放源代码许可", modifier = row.testTag("settings.licenses"), insideMargin = EditorSettingsDefaults.RowPadding,
+                        ArrowPreference("软件许可", modifier = row.testTag("settings.licenses"), insideMargin = EditorSettingsDefaults.RowPadding,
                             onClick = { command.send("navigate", "page" to "licenses") })
                     }
                 }
             }
         }
     }
-    ChromeDialog(show = askDetails, title = "是否查看开源代码许可和组件详情", onDismissRequest = { askDetails = false }) {
+    ChromeDialog(show = askDetails, title = "是否查看软件许可和组件详情", onDismissRequest = { askDetails = false }) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             TextButton("是", hapticClick { showDetails = true; askDetails = false }, Modifier.weight(1f).testTag("settings.details.yes"))
             TextButton("否", hapticClick { showDetails = false; askDetails = false }, Modifier.weight(1f).testTag("settings.details.no"), colors = ButtonDefaults.textButtonColorsPrimary())
@@ -327,11 +325,18 @@ internal fun LicensesPage(chromeInsets: PaddingValues = PaddingValues(), reduceM
             val fonts = listOf("Noto Sans" to "NotoSans-LICENSE.txt", "Source Han Sans" to "SourceHanSans-LICENSE.txt").mapNotNull { (title, file) ->
                 runCatching { LicenseNotice(title, context.assets.open("flutter_assets/assets/fonts/$file").bufferedReader().use { it.readText() }) }.getOrNull()
             }
+            val starMark = context.assets.open("flutter_assets/assets/licenses/StarMark-LICENSE.txt").bufferedReader().use { it.readText() }
+            val miSans = context.assets.open("flutter_assets/assets/licenses/MiSans-LICENSE.txt").bufferedReader().use { it.readText() }
             val haze = context.assets.open("flutter_assets/assets/licenses/haze-LICENSE.txt").bufferedReader().use { it.readText() }
             val miuix = context.assets.open("flutter_assets/assets/licenses/miuix-LICENSE.txt").bufferedReader().use { it.readText() }
             val media3 = context.assets.open("flutter_assets/assets/licenses/androidx-media3-LICENSE.txt").bufferedReader().use { it.readText() }
             val mozjpeg = context.assets.open("flutter_assets/assets/licenses/mozjpeg-LICENSE.txt").bufferedReader().use { it.readText() }
-            groupLicenseNotices(listOf(LicenseNotice("Miuix · compose-miuix-ui", "Copyright compose-miuix-ui contributors\n\n$miuix"),
+            groupLicenseNotices(listOf(
+                LicenseNotice("StarMark · MITNC-1.1", starMark),
+                LicenseNotice("MiSans · 小米", "星拓优先使用系统提供的 MiSans 字体，也可从小米官网下载。\n" +
+                    "https://hyperos.mi.com/font/zh/download/\n\n" +
+                    "Copyright © 2020-2025 Beijing Xiaomi Mobile Software Co.,Ltd. All Rights Reserved.\n\n$miSans"),
+                LicenseNotice("Miuix · compose-miuix-ui", "Copyright compose-miuix-ui contributors\n\n$miuix"),
                 LicenseNotice("Haze 2.1.0 · Christopher Banes and contributors", haze), LicenseNotice("AndroidX Media3 · Google", media3), LicenseNotice("mozjpeg · Mozilla / libjpeg-turbo / IJG", mozjpeg)) + fonts + flutter)
           }
         }
@@ -348,7 +353,7 @@ internal fun LicensesPage(chromeInsets: PaddingValues = PaddingValues(), reduceM
                     label = "licenseChevron") { if (it) -90f else 90f }
             Card(Modifier.fillMaxWidth().testTag("licenses.group.${notice.id}"), cornerRadius = 24.dp) {
                 BasicComponent(title = notice.titles.joinToString(" · "), onClick = { expanded = if (isExpanded) null else notice.id }, modifier = Modifier.testTag("licenses.toggle.${notice.id}"),
-                    endActions = { Icon(MiuixIcons.ChevronForward, if (isExpanded) "收起许可" else "展开许可",
+                    endActions = { Icon(StarMarkIcons.ChevronRight, if (isExpanded) "收起许可" else "展开许可",
                         Modifier.size(16.dp).graphicsLayer { rotationZ = angle.value }, tint = MiuixTheme.colorScheme.onSurfaceVariantSummary) })
                 if (reduceMotion) {
                     if (isExpanded) LicenseNoticeBody(notice)

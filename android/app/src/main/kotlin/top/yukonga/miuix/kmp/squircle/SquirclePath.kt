@@ -1,19 +1,27 @@
-// API-compatible adaptation of compose-miuix-ui 0.9.4; StarMark G2 geometry replaces its cubic/SDF.
+// API-compatible adaptation of compose-miuix-ui 0.9.5-rc08 using StarMark G2 geometry.
 // Copyright 2026 compose-miuix-ui contributors. SPDX-License-Identifier: Apache-2.0
 package top.yukonga.miuix.kmp.squircle
 
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import dev.starmark.starmark.geometry.G2CornerGeometry
 import dev.starmark.starmark.geometry.G2CornerProfile
 import dev.starmark.starmark.geometry.G2PathSink
-import kotlin.math.abs
 
 object SquircleDefaults {
     val Extension = G2CornerGeometry.EXTENSION
     val ExtensionMin = 1f
     val ExtensionMax = 2f
+}
+
+/** Keep Dp.Unspecified and unbounded radii out of the fallback corner scaling math. */
+fun sanitizeSquircleCornerDp(value: Dp): Dp = when {
+    !(value.value > 0f) -> 0.dp
+    value.value > 1_048_576f -> 1_048_576.dp
+    else -> value
 }
 
 fun Path.addSquircleRect(
@@ -22,15 +30,33 @@ fun Path.addSquircleRect(
     cornerRadius: Float,
     extension: Float = SquircleDefaults.Extension,
     squircleEnabled: Boolean = true,
+) = addSquircleRect(width, height, cornerRadius, cornerRadius, cornerRadius, cornerRadius, extension, squircleEnabled)
+
+/** Physical clockwise order. Use the same outline for popup reveals, fill, shadow and stroke. */
+fun Path.addSquircleRect(
+    width: Float,
+    height: Float,
+    topLeft: Float,
+    topRight: Float,
+    bottomRight: Float,
+    bottomLeft: Float,
+    extension: Float = SquircleDefaults.Extension,
+    squircleEnabled: Boolean = true,
 ) {
     if (!width.isFinite() || !height.isFinite() || width <= 0 || height <= 0) return
-    val r = if (cornerRadius.isFinite()) cornerRadius.coerceAtLeast(0f) else 0f
-    // Circles are already curvature-continuous and must keep their optical centre/diameter.
-    if (!squircleEnabled || (abs(width - height) < .01f && r >= width / 2f)) {
-        addRoundRect(RoundRect(0f, 0f, width, height, CornerRadius(r.coerceAtMost(minOf(width, height) / 2f))))
+    val half = minOf(width, height) / 2f
+    fun radius(px: Float) = if (px > 0f) minOf(half, px) else 0f
+    val tl = radius(topLeft)
+    val tr = radius(topRight)
+    val br = radius(bottomRight)
+    val bl = radius(bottomLeft)
+    val circle = width == height && tl == half && tr == half && br == half && bl == half
+    if (!squircleEnabled || extension <= 1f || circle) {
+        addRoundRect(RoundRect(0f, 0f, width, height, CornerRadius(tl), CornerRadius(tr), CornerRadius(br), CornerRadius(bl)))
         return
     }
-    addG2Corners(width, height, r, r, r, r, extension)
+    val span = if (extension.isNaN()) SquircleDefaults.Extension else extension.coerceAtMost(SquircleDefaults.ExtensionMax)
+    addG2Corners(width, height, tl, tr, br, bl, span, G2CornerProfile.MiuixSurface)
 }
 
 internal fun Path.addG2Corners(

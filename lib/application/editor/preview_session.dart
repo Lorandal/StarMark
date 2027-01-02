@@ -30,6 +30,7 @@ final class PreviewSession {
   EditDocument? _planDocument;
   ui.Image? _planImage, _planBackground;
   String _planFamily = '';
+  String _planFallbackFamily = '';
 
   CanvasLayout? get sceneLayout => _scenePlan?.layout;
   void invalidateBackground() => _backgroundKey = '';
@@ -85,10 +86,12 @@ final class PreviewSession {
     }
     final resources = assets.packageFor(doc.packageId);
     if (resources == null) return null;
+    final fallbackFamily = render.fallbackFamily(doc);
     if (!identical(doc, _planDocument) ||
         !identical(preview, _planImage) ||
         !identical(background, _planBackground) ||
-        family != _planFamily) {
+        family != _planFamily ||
+        fallbackFamily != _planFallbackFamily) {
       _plan = render.makeNativePlan(
         doc,
         photo,
@@ -102,6 +105,7 @@ final class PreviewSession {
       _planImage = preview;
       _planBackground = background;
       _planFamily = family;
+      _planFallbackFamily = fallbackFamily;
     }
     return _plan;
   }
@@ -285,6 +289,7 @@ final class PreviewSession {
         _planImage = image;
         _planBackground = nextBackground;
         _planFamily = resolvedFamily;
+        _planFallbackFamily = render.fallbackFamily(d);
 
         assets.activeNativeScene = nativeResources;
         preparedNative = null;

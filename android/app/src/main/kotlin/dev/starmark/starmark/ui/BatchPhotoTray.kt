@@ -42,8 +42,6 @@ import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val DisclosureCaretSize = 10.dp
@@ -155,7 +153,7 @@ private fun BatchTrayHeader(
                         contentDescription = description
                         if (!available) disabled()
                     }) {
-                Icon(MiuixIcons.ChevronForward, null,
+                Icon(StarMarkIcons.ChevronRight, null,
                     Modifier.size(20.dp).rotate(if (previous != rtl) 180f else 0f),
                     tint = if (available) colors.onSurface else colors.disabledOnSurface)
             }
@@ -279,7 +277,7 @@ private fun BatchThumbnails(
             Box(Modifier.height(EditorStripDefaults.FrameHeight), contentAlignment = Alignment.Center) {
                 IconButton(hapticClick { onAdd() }, enabled = enabled && layout.expanded,
                     modifier = Modifier.size(EditorSettingsDefaults.TouchTarget).testTag("batch.tray.add")) {
-                    Icon(MiuixIcons.Add, "添加照片", Modifier.size(22.dp))
+                    Icon(StarMarkIcons.Add, "添加照片", Modifier.size(22.dp))
                 }
             }
         }

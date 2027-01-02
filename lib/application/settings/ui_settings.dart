@@ -26,6 +26,7 @@ class UiSettings {
   final void Function() publish;
   final bool allowInMemory;
   static const _recentStyleLimit = 8;
+  static const _glassModes = {'auto', 'frost', 'glass', 'miuix', 'off'};
   Map<String, dynamic> get values => Map.unmodifiable(_settings);
 
   Future<void> _settingsTail = Future.value();
@@ -133,7 +134,7 @@ class UiSettings {
         (patch.containsKey('theme') &&
             !{'system', 'light', 'dark'}.contains(patch['theme'])) ||
         (patch.containsKey('glassMode') &&
-            !{'auto', 'frost', 'glass', 'off'}.contains(patch['glassMode'])) ||
+            !_glassModes.contains(patch['glassMode'])) ||
         (patch.containsKey('defaultParameterIcon') &&
             (patch['defaultParameterIcon'] is! String ||
                 !validIconId(patch['defaultParameterIcon']))) ||

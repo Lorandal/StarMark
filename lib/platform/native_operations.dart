@@ -12,6 +12,7 @@ final class NativeOperation<T> {
   static const pickRegionImage = NativeOperation<Map>._('pickRegionImage');
   static const pickFont = NativeOperation<Map>._('pickFont');
   static const fonts = NativeOperation<List>._('fonts');
+  static const fontStatus = NativeOperation<Map>._('fonts.status');
   static const prepareFont = NativeOperation<Map>._('prepareFont');
   static const pickZip = NativeOperation<String>._('pickZip');
   static const saveZip = NativeOperation<String>._('saveZip');

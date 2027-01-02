@@ -3,8 +3,6 @@ package dev.starmark.starmark.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,8 +23,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.More
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.max
 
@@ -51,7 +47,8 @@ fun MorphingMoreMenu(
     var shellReady by remember { mutableStateOf(false) }
     var anchorScreen by remember { mutableStateOf<Rect?>(null) }
     val available = enabled && entries.isNotEmpty()
-    LaunchedEffect(available) { if (!available) expanded = false }
+    val interactive = available && interactionEnabled
+    LaunchedEffect(interactive) { if (!interactive) expanded = false }
 
     val interaction = remember { MutableInteractionSource() }
     Box(
@@ -62,10 +59,12 @@ fun MorphingMoreMenu(
                         val inset = with(density) { 2.dp.roundToPx() }
                         anchorScreen = Rect(origin.x + inset, origin.y + inset, origin.x + coordinates.size.width - inset, origin.y + coordinates.size.height - inset)
                     }
-                }.then(if (mounted) Modifier.clearAndSetSemantics {} else Modifier.testTag(tag))
-                .semantics { if (!mounted) contentDescription = "更多" }
-                .clickable(interactionSource = interaction, indication = null, enabled = available && interactionEnabled && !mounted, role = Role.Button,
-                    onClick = hapticClick { mounted = true; expanded = !expanded }),
+                }.then(if (expanded) Modifier.clearAndSetSemantics {} else Modifier.testTag(tag))
+                .semantics { if (!expanded) contentDescription = "更多" }
+                // During the reverse morph the shell still paints the icon, but
+                // the fixed anchor can already reverse that motion on a new tap.
+                .clickable(interactionSource = interaction, indication = null, enabled = interactive && !expanded, role = Role.Button,
+                    onClick = hapticClick { mounted = true; expanded = true }),
         contentAlignment = Alignment.Center,
     ) {
         if (!mounted || !shellReady) ChromeSurface(
@@ -73,7 +72,7 @@ fun MorphingMoreMenu(
             cornerRadius = 22.dp, cornerKind = CornerKind.Circle,
         ) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(MiuixIcons.More, null, Modifier.size(glyphSize).testTag("$tag.glyph"), tint = if (available) colors.onSurface else colors.disabledOnSurface)
+                Icon(StarMarkIcons.More, null, Modifier.size(glyphSize).testTag("$tag.glyph"), tint = if (available) colors.onSurface else colors.disabledOnSurface)
             }
         }
     }
@@ -83,18 +82,23 @@ fun MorphingMoreMenu(
         anchorScreen = anchorScreen,
         title = "更多",
         onDismissRequest = { expanded = false },
-        onDismissFinished = { mounted = false; shellReady = false },
+        onDismissFinished = { if (!expanded) { mounted = false; shellReady = false } },
         onShellReady = { shellReady = true },
         width = 200f,
         tag = "$tag.menu",
         source = {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(MiuixIcons.More, null, Modifier.size(glyphSize), tint = colors.onSurface)
+                Icon(StarMarkIcons.More, null, Modifier.size(glyphSize), tint = colors.onSurface)
             }
         },
-    ) { interactive ->
+    ) { ready ->
         val rowHeight = if (density.fontScale >= 1.6f) max(44f, 36f * density.fontScale + 12f) else 44f
-        MorphMenuContents(entries, rowHeight, interactive && available && interactionEnabled) { expanded = false; onAction(it) }
+        MorphMenuContents(entries, rowHeight, ready && interactive) {
+            if (expanded) {
+                expanded = false
+                onAction(it)
+            }
+        }
     }
 }
 
@@ -102,7 +106,7 @@ fun MorphingMoreMenu(
 @Composable
 private fun MorphMenuContents(entries: List<MorphMenuEntry>, rowHeight: Float, enabled: Boolean, onAction: (String) -> Unit) {
     val colors = MiuixTheme.colorScheme
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
+    Column(Modifier.fillMaxWidth().menuScroll().padding(vertical = 8.dp)) {
         entries.forEach { entry ->
             Row(
                 Modifier.fillMaxWidth().height(rowHeight.dp).testTag(entry.tag ?: "menu.action.${entry.id}")

@@ -29,12 +29,26 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.internal.InternalPopupApi
+import top.yukonga.miuix.kmp.internal.ProvidePopupContentInteractive
+import top.yukonga.miuix.kmp.internal.rememberInertPopupModifier
 
 /** Raw, caller-local dp tracks for native Compose integration tests; no accessibility prose. */
 internal val MorphMenuGeometryKey = SemanticsPropertyKey<List<Float>>("StarMarkMorphGeometry")
 internal val MorphMenuMaterialKey = SemanticsPropertyKey<Float>("StarMarkMorphMaterial")
 
+// Use Miuix's hit-test suppression only for menus. Destructive dialogs must
+// keep blocking the underlying page for their entire dismissal.
+@OptIn(InternalPopupApi::class)
+@Composable
+private fun PopupOverlay(show: Boolean, content: @Composable () -> Unit) {
+    ChromeOverlay(acceptsInput = show) {
+        ProvidePopupContentInteractive(interactive = show, content = content)
+    }
+}
+
 /** Position/size change in layout, so native backdrop sampling stays in screen coordinates. */
+@OptIn(InternalPopupApi::class)
 @Composable
 internal fun ChromeAnchoredPopup(
     show: Boolean,
@@ -59,7 +73,7 @@ internal fun ChromeAnchoredPopup(
     val currentAnchor = rememberUpdatedState(anchorScreen)
     LaunchedEffect(show) { if (show) retained = true }
     if ((!show && !retained) || anchorScreen == null) return
-    ChromeOverlay {
+    PopupOverlay(show) {
         val show = currentShow.value
         val anchorScreen = currentAnchor.value
         val active = LocalChromeOverlayActive.current
@@ -67,14 +81,14 @@ internal fun ChromeAnchoredPopup(
         val direction = LocalLayoutDirection.current
         var origin by remember { mutableStateOf<Offset?>(null) }
         val safe = WindowInsets.safeDrawing.union(WindowInsets.ime)
-        BackHandler(active) { dismiss() }
+        BackHandler(active && show) { dismiss() }
         BoxWithConstraints(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }
             .onGloballyPositioned { origin = it.localToScreen(Offset.Zero) }, contentAlignment = AbsoluteAlignment.TopLeft) {
-            Box(Modifier.fillMaxSize().testTag("$tag.outside").pointerInput(active) {
-                detectTapGestures { if (active) dismiss() }
+            if (active && show) Box(Modifier.fillMaxSize().testTag("$tag.outside").pointerInput(Unit) {
+                detectTapGestures { if (currentShow.value) dismiss() }
             })
             val screenOrigin = origin ?: return@BoxWithConstraints
-            val button = requireNotNull(anchorScreen)
+            val button = anchorScreen ?: return@BoxWithConstraints
             val anchor = popupLocalAnchor(MotionRect(button.left, button.top, button.width, button.height),
                 screenOrigin.x, screenOrigin.y, density.density) ?: return@BoxWithConstraints
             val insetTop = with(density) { safe.getTop(this).toDp().value } + ChoicePopupSafeMargin
@@ -120,7 +134,7 @@ internal fun ChromeAnchoredPopup(
                 }
                 fade?.join()
                 blur?.join()
-                if (!show) { retained = false; finished?.invoke() }
+                if (!show && !currentShow.value) { retained = false; finished?.invoke() }
             }
             if (contentHeight > 0f) SideEffect { onShellReady?.invoke() }
             // Freeze one composed frame: a live read in offset/semantics can otherwise
@@ -135,6 +149,7 @@ internal fun ChromeAnchoredPopup(
                 // The measured anchor and every animated frame use physical screen coordinates.
                 modifier = Modifier.absoluteOffset { IntOffset((frame.left * density.density).roundToInt(), (frame.top * density.density).roundToInt()) }
                     .size(frame.width.dp, frame.height.dp)
+                    .then(rememberInertPopupModifier(interactive = show))
                     .graphicsLayer {
                         compositingStrategy = CompositingStrategy.ModulateAlpha
                         alpha = frameAlpha

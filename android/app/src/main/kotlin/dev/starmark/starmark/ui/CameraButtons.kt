@@ -15,8 +15,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -24,8 +22,8 @@ internal fun CameraHistoryButtons(state: Map<*, *>, command: UiCommand, glyphSiz
     val ready = state.flag("ready")
     val interactive = state.editable()
     val history = state.obj("history")
-    CameraCircle("撤销", "history.undo", MiuixIcons.Undo, ready && history.flag("canUndo"), interactive, glyphSize) { command.send("history.undo") }
-    CameraCircle("重做", "history.redo", MiuixIcons.Redo, ready && history.flag("canRedo"), interactive, glyphSize) { command.send("history.redo") }
+    CameraCircle("撤销", "history.undo", StarMarkIcons.Undo, ready && history.flag("canUndo"), interactive, glyphSize) { command.send("history.undo") }
+    CameraCircle("重做", "history.redo", StarMarkIcons.Redo, ready && history.flag("canRedo"), interactive, glyphSize) { command.send("history.redo") }
 }
 
 @Composable

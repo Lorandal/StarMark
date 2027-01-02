@@ -9,10 +9,12 @@ import 'package:watermark_engine/watermark_engine.dart';
 import 'photo_export.dart';
 import 'preview_session.dart';
 import 'render_preparation.dart';
+import 'resource_coordinator.dart';
 import 'staruw_asset_edit.dart';
 import 'style_selection.dart';
 import '../../infrastructure/editor/editor_media.dart';
 import '../../infrastructure/editor/editor_resources.dart';
+import '../../infrastructure/editor/mi_sans.dart';
 import '../../infrastructure/editor/editor_storage.dart';
 import '../../infrastructure/editor/export_writer.dart';
 import '../../platform/native_gateway.dart';
@@ -53,6 +55,14 @@ class EditorController extends ChangeNotifier {
   final NativeGateway native;
   late final _media = EditorMedia(native);
   late final _assets = EditorResources(_media);
+  late final resources = ResourceCoordinator(native, notifyListeners, () async {
+    await _assets.reloadFactoryCatalog();
+    _preparedResourceKey = null;
+    if (!_disposed) await prepareResources();
+    return _assets.factoryCatalog!.readyIds;
+  });
+  Map<String, Object?> get resourceState => resources.state;
+  Map<String, String> get miSansPreview => miSansPreviewFields;
   late final _render = RenderPreparation(_assets, resolveFont: resolveFont);
   late final _preview = PreviewSession(_render);
   late final _exports = PhotoExport(_render, ExportWriter(native));
@@ -400,7 +410,11 @@ class EditorController extends ChangeNotifier {
   Future<void> initializeTemplateFrom(
     EditorController source,
     EditDocument design,
-  ) => initializePhotoSessionFrom(source, PhotoAsset.demo, EditHistory(design));
+  ) => initializePhotoSessionFrom(
+    source,
+    PhotoAsset.templatePreview,
+    EditHistory(design),
+  );
 
   Future<void> initializePhotoSessionFrom(
     EditorController source,
@@ -435,9 +449,12 @@ class EditorController extends ChangeNotifier {
 
     stage('begin');
     try {
+      if (!testMode) directory = await _media.appDirectory();
       await Future.wait<void>([
         () async {
-          _assets.factoryCatalog = await FactoryWatermarkCatalog.load();
+          _assets.factoryCatalog = await FactoryWatermarkCatalog.load(
+            base: testMode ? null : directory,
+          );
           presets = await _assets.factoryCatalog!.loadStyles();
           stage('factory');
         }(),
@@ -453,9 +470,12 @@ class EditorController extends ChangeNotifier {
         presets.firstWhere((s) => s.id == 'factory-standard-8').document,
       );
       if (!testMode) {
-        directory = await _media.appDirectory();
         // Establish first-install state before catalogs/preferences create files.
         await loadDrafts();
+        await resources.initialize(
+          directory!,
+          _assets.factoryCatalog!.readyIds,
+        );
         await parameterIconLibrary.initialize();
         await loadImportedFonts();
         stage('private-directory');
@@ -505,6 +525,17 @@ class EditorController extends ChangeNotifier {
           : await _media.withEquivalentFocalLength(photo);
       if (_disposed || token != _assetToken) return;
       final recovered = preparedPhoto.restoredDocument;
+      final requestedId =
+          restored?.current.packageId ??
+          recovered?['packageId']?.toString() ??
+          '';
+      if (FactoryWatermarkCatalog.isFactoryId(requestedId) &&
+          !FactoryWatermarkCatalog.isRetiredId(requestedId) &&
+          !presets.any((style) => style.id == requestedId)) {
+        // Never replace a missing library entry with the active design. This
+        // check runs before replacing the current image or scheduling autosave.
+        throw const FormatException('请先在设置中下载更多水印，再打开这张照片');
+      }
       var recoveredDocument =
           recovered != null &&
               FactoryWatermarkCatalog.isRetiredId(
@@ -698,7 +729,7 @@ class EditorController extends ChangeNotifier {
         }
         apply(_selectedFont(ref), '切换系统字体');
       } else {
-        apply(_selectedFont(FontRef.bundled(font['id'] as String)), '切换内置字体');
+        apply(_selectedFont(FontRef.bundled(font['id'] as String)), '切换预设字体');
       }
     } catch (e) {
       inform('字体不可用：$e');
@@ -1300,6 +1331,7 @@ class EditorController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    resources.dispose();
     _fontIntent++;
     _resourcesToken++;
     _saveTimer?.cancel();

@@ -16,6 +16,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.starmark.starmark.storage.StarFontStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -27,7 +28,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.File
 import java.security.MessageDigest
 
-/** Built-in and privately imported fonts share the same undoable selection. */
+/** Presets include system and downloaded faces. Keep the persisted selection IDs stable. */
 @Composable
 internal fun ImportedFontPicker(state: Map<*, *>, command: UiCommand) {
     val fonts = state.obj("fonts")
@@ -45,7 +46,7 @@ internal fun ImportedFontPicker(state: Map<*, *>, command: UiCommand) {
                 modifier = Modifier.testTag("font.auto"),
             )
         }
-        listOf("bundled" to "内置字体", "imported" to "导入字体").forEach { (source, title) ->
+        listOf("bundled" to "预设字体", "imported" to "导入字体").forEach { (source, title) ->
             val choices = fonts.rows(source)
             if (choices.isNotEmpty()) EditorSettingsSection(title) {
                 EditorSettingsCard {
@@ -78,9 +79,16 @@ private fun ImportedFontChoice(font: Map<*, *>, selected: Boolean, enabled: Bool
         enabled = enabled, role = Role.Checkbox, onClick = choose,
         endActions = { WithoutChildHaptics { Checkbox(ToggleableState(selected), onClick = choose, enabled = enabled) } },
     ) {
-        Text(font.text("title", font.text("id")), style = MiuixTheme.textStyles.headline1, fontWeight = FontWeight.Medium,
+        val source = fontPreviewSource(font)
+        val title = when (source) {
+            FontPreviewSource.SystemDefault ->
+                if (StarFontStore.current.collectAsState().value?.systemMiSans == true) "MiSans · 系统" else "系统默认"
+            is FontPreviewSource.MiSans -> "MiSans VF · 已下载"
+            else -> font.text("title", font.text("id"))
+        }
+        Text(title, style = MiuixTheme.textStyles.headline1, fontWeight = FontWeight.Medium,
             color = if (enabled) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.disabledOnSecondaryVariant)
-        FontFacePreview(font, enabled)
+        FontFacePreview(font, source, enabled)
     }
 }
 
@@ -94,9 +102,8 @@ private val bundledFontPreviews = LruCache<String, FontPreviewState.Ready>(8)
 
 /** Never substitute the UI font and present it as the selected font's preview. */
 @Composable
-private fun FontFacePreview(font: Map<*, *>, enabled: Boolean) {
+private fun FontFacePreview(font: Map<*, *>, source: FontPreviewSource?, enabled: Boolean) {
     val context = LocalContext.current
-    val source = fontPreviewSource(font)
     val preview by key(context, source) {
         val assetPath = (source as? FontPreviewSource.Asset)?.path
         val cached = remember { assetPath?.let(bundledFontPreviews::get) }
@@ -105,14 +112,19 @@ private fun FontFacePreview(font: Map<*, *>, enabled: Boolean) {
             value = withContext(Dispatchers.IO) {
                 runCatching {
                     val face = when (source) {
+                        FontPreviewSource.SystemDefault -> Typeface.DEFAULT
+                        is FontPreviewSource.MiSans -> {
+                            require(source.fingerprint == StarFontStore.fingerprint)
+                            requireNotNull(StarFontStore.refresh(context.filesDir).downloaded)
+                        }
                         is FontPreviewSource.Asset -> {
                             // Confirm the Flutter asset exists; Typeface then reads that exact asset.
                             context.assets.open(source.path).use { }
                             Typeface.createFromAsset(context.assets, source.path)
                         }
                         is FontPreviewSource.PrivateFile -> {
-                            val file = File(context.filesDir, source.relativePath)
-                            require(file.isFile && file.length() in 12..(32L * 1024 * 1024))
+                            val file = File(context.filesDir.canonicalFile, source.relativePath)
+                            require(file.canonicalFile == file && file.isFile && file.length() in 12..(32L * 1024 * 1024))
                             val digest = MessageDigest.getInstance("SHA-256")
                             file.inputStream().use { stream ->
                                 val buffer = ByteArray(16 * 1024)
@@ -123,7 +135,7 @@ private fun FontFacePreview(font: Map<*, *>, enabled: Boolean) {
                                 }
                             }
                             require(digest.digest().joinToString("") { "%02x".format(it) } == source.fingerprint)
-                            Typeface.createFromFile(file)
+                            requireNotNull(Typeface.Builder(file).build())
                         }
                         null -> error("Font preview source unavailable")
                     }

@@ -293,6 +293,23 @@ private fun Modifier.trackBounds(vertical: Boolean, start: Dp, cross: Dp, length
 
 private val NavigationPressSpring = spring<Float>(dampingRatio = 1f, stiffness = FolmeSpring(1f, .15f).stiffness)
 
+/** An UP from a previous selection mode must never trigger the newly visible action. */
+@Composable
+internal fun Modifier.barPressGuard(interactive: Boolean): Modifier {
+    val session by rememberUpdatedState(remember(interactive) { if (interactive) Any() else null })
+    return pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val owner = session
+            if (owner == null) down.consume()
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (owner == null || owner !== session) event.changes.forEach { it.consume() }
+            } while (event.changes.any { it.pressed })
+        }
+    }
+}
+
 @Composable
 internal fun rememberNavigationPress(held: Boolean, taps: Int, interactive: Boolean, reduced: Boolean): State<Float> {
     val press = remember { Animatable(0f) }
@@ -361,12 +378,12 @@ internal fun FloatingNavigationCapsule(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val itemIds = remember(items) { items.map { it.id } }
     val selectedIndex = items.indexOfFirst { it.id == selected }.coerceAtLeast(0)
-    val gesture = remember(itemIds, vertical, rtl) { FloatingDragState(vertical, rtl) }
+    val gesture = remember(itemIds, vertical, rtl, interactive) { FloatingDragState(vertical, rtl) }
     var dragCenter by remember(gesture) { mutableFloatStateOf(Float.NaN) }
     var pointerHeld by remember(gesture) { mutableStateOf(false) }
     var completedTaps by remember(gesture) { mutableIntStateOf(0) }
     var pointerIndex by remember(gesture) { mutableIntStateOf(-1) }
-    var releasedIndex by remember(itemIds) { mutableStateOf<Int?>(null) }
+    var releasedIndex by remember(gesture) { mutableStateOf<Int?>(null) }
     val currentSelected by rememberUpdatedState(hapticSelection(selected, onSelected))
     LaunchedEffect(releasedIndex, selectedIndex) {
         val target = releasedIndex ?: return@LaunchedEffect
@@ -375,11 +392,11 @@ internal fun FloatingNavigationCapsule(
         releasedIndex = null
     }
     val activeIndex = (releasedIndex ?: selectedIndex).coerceIn(items.indices)
-    val interactions = remember(itemIds) { List(items.size) { MutableInteractionSource() } }
+    val interactions = remember(gesture) { List(items.size) { MutableInteractionSource() } }
     val activePressed by interactions[activeIndex].collectIsPressedAsState()
     val activeHovered by interactions[activeIndex].collectIsHoveredAsState()
     val activeFocused by interactions[activeIndex].collectIsFocusedAsState()
-    val held = enabled && (pointerHeld || activePressed)
+    val held = interactive && (pointerHeld || activePressed)
     // The tap counter resets with the gesture on rotation, RTL and tab changes.
     // Reset its observer as well so that the reset cannot look like a new tap.
     val pressFraction = key(gesture) {
@@ -399,6 +416,7 @@ internal fun FloatingNavigationCapsule(
                 scaleX = scale
                 scaleY = scale
             }
+            .barPressGuard(interactive)
             .pointerInput(gesture, interactive, width, height) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -463,9 +481,9 @@ internal fun FloatingNavigationCapsule(
                     val hovered by interaction.collectIsHoveredAsState()
                     val focused by interaction.collectIsFocusedAsState()
                     val semanticPressed by interaction.collectIsPressedAsState()
-                    val pressed = semanticPressed || (pointerHeld && pointerIndex == index)
+                    val pressed = interactive && (semanticPressed || (pointerHeld && pointerIndex == index))
                     val contentColor = navigationContentColor(dark, enabled, pressed)
-                    if (index != activeIndex && enabled && !pointerHeld && (hovered || focused)) {
+                    if (index != activeIndex && interactive && !pointerHeld && (hovered || focused)) {
                         val hoverLength = indicatorLength.dp
                         Box(Modifier.trackBounds(vertical, track.center(index).dp - hoverLength / 2, inset, hoverLength, overlayThickness)
                             .background(navigationOverlay(dark, hovered = true), shape))
